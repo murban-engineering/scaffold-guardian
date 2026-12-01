@@ -2766,6 +2766,7 @@ const HireQuotationWorkflow = ({
       clientId: header.clientId,
       siteId: getSelectedSiteNumber(selectedDeliverySiteId),
       discountRate: parseNumber(hireQuotationDiscount),
+      billingFrequency: equipmentBillingFrequency,
       comments: quotationComments,
       items: equipmentItems.map(item => ({
         partNumber: item.itemCode,
@@ -2774,6 +2775,7 @@ const HireQuotationWorkflow = ({
         warehouseAvailableQty: item.warehouseAvailableQty,
         massPerItem: parseNumber(item.massPerItem) || null,
         weeklyRate: parseNumber(item.weeklyRate),
+        monthlyRate: parseNumber(item.monthlyRate),
         weeklyTotal: (() => {
           const rate = parseNumber(item.weeklyRate);
           const qty = parseNumber(item.qtyDelivered);
