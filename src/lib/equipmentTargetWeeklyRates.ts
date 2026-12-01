@@ -66,15 +66,30 @@ const rateRows: RateRow[] = [
   ["425113", "OTNO-CB-0001", { minimum: { weekly: 100, monthly: 160 }, target: { weekly: 250, monthly: 400 }, premium: { weekly: 400, monthly: null } }],
 ];
 
+const normalizeBomiPartNumber = (partNumber: string | null | undefined) => {
+  const key = (partNumber ?? "").trim().toUpperCase();
+  return /^\d+$/.test(key) ? key.replace(/^0+(?=\d)/, "") : key;
+};
+
 const ratesByPartNumber = new Map<string, EquipmentRateOptions>();
+const otnoByBomiPartNumber = new Map<string, string>();
 for (const [bomi, otno, options] of rateRows) {
-  ratesByPartNumber.set(bomi.toUpperCase(), options);
+  const bomiKey = bomi.toUpperCase();
+  const normalizedBomiKey = normalizeBomiPartNumber(bomiKey);
+  ratesByPartNumber.set(bomiKey, options);
+  ratesByPartNumber.set(normalizedBomiKey, options);
   ratesByPartNumber.set(otno.toUpperCase(), options);
+  otnoByBomiPartNumber.set(normalizedBomiKey, otno);
 }
 
 export const getEquipmentRateOptions = (partNumber: string | null | undefined) => {
   const key = (partNumber ?? "").trim().toUpperCase();
-  return key ? ratesByPartNumber.get(key) : undefined;
+  return key ? ratesByPartNumber.get(key) ?? ratesByPartNumber.get(normalizeBomiPartNumber(key)) : undefined;
+};
+
+export const getEquipmentOtnoPartNumber = (bomiPartNumber: string | null | undefined) => {
+  const key = normalizeBomiPartNumber(bomiPartNumber);
+  return key ? otnoByBomiPartNumber.get(key) : undefined;
 };
 
 export const getEquipmentTargetWeeklyRate = (partNumber: string | null | undefined) =>
