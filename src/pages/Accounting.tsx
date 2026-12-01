@@ -2014,6 +2014,7 @@ const Accounting = () => {
                                     dateCreated: formatReportDate(q.created_at),
                                     createdBy: profilesMap.get(q.created_by) || q.created_by || "-",
                                     discountRate: 0,
+                                    billingFrequency: lineItems[0]?.billing_frequency === "monthly" ? "monthly" : "weekly",
                                     clientId: q.client_id || "",
                                     items: lineItems.map((li) => {
                                       const qty = (li.delivered_quantity ?? 0) > 0 ? li.delivered_quantity : li.quantity ?? 0;
@@ -2027,6 +2028,7 @@ const Accounting = () => {
                                         warehouseAvailableQty: 0,
                                         massPerItem: li.mass_per_item ?? 0,
                                         weeklyRate: rate,
+                                        monthlyRate: li.monthly_rate ?? 0,
                                         weeklyTotal: effectiveRate * qty,
                                         discountRate: disc,
                                       };
