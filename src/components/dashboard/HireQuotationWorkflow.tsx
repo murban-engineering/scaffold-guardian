@@ -177,7 +177,10 @@ const resolveEquipmentRateSelection = (
   monthlyRate: number
 ): EquipmentRateSelection | "custom" => {
   if (persistedTier && equipmentRateSelections.includes(persistedTier as EquipmentRateSelection)) return persistedTier as EquipmentRateSelection;
-  if (persistedTier === "minimum" || persistedTier === "target" || persistedTier === "premium") return `${persistedTier}_weekly` as EquipmentRateSelection;
+  if (persistedTier === "minimum" || persistedTier === "target" || persistedTier === "premium") {
+    if (billingFrequency === "monthly" && persistedTier !== "premium") return `${persistedTier}_monthly` as EquipmentRateSelection;
+    return `${persistedTier}_weekly` as EquipmentRateSelection;
+  }
   const options = getEquipmentRateOptions(partNumber);
   if (billingFrequency === "monthly" && options) {
     const match = (["minimum", "target"] as const).find((tier) => options[tier].monthly === monthlyRate);
@@ -1225,7 +1228,7 @@ const HireQuotationWorkflow = ({
               weekly_rate: parseNumber(item.weeklyRate),
               monthly_rate: item.billingFrequency === "monthly" ? parseNumber(item.monthlyRate) : null,
               billing_frequency: item.billingFrequency,
-              rate_tier: item.rateTier === "custom" ? null : item.rateTier,
+              rate_tier: item.rateTier === "custom" ? null : item.rateTier.split("_")[0],
             }))
           );
         }
@@ -2109,7 +2112,7 @@ const HireQuotationWorkflow = ({
           weekly_rate: parseNumber(item.weeklyRate),
           monthly_rate: item.billingFrequency === "monthly" ? parseNumber(item.monthlyRate) : null,
           billing_frequency: item.billingFrequency,
-          rate_tier: item.rateTier === "custom" ? null : item.rateTier,
+          rate_tier: item.rateTier === "custom" ? null : item.rateTier.split("_")[0],
         }))
       );
       toast.success("Equipment details saved to database");
@@ -2794,7 +2797,7 @@ const HireQuotationWorkflow = ({
             weekly_rate: parseNumber(item.weeklyRate),
             monthly_rate: item.billingFrequency === "monthly" ? parseNumber(item.monthlyRate) : null,
             billing_frequency: item.billingFrequency,
-            rate_tier: item.rateTier === "custom" ? null : item.rateTier,
+            rate_tier: item.rateTier === "custom" ? null : item.rateTier.split("_")[0],
           }))
         );
         toast.success("Delivery items saved to database");
