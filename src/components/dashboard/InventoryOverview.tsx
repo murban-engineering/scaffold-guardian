@@ -21,7 +21,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { formatReportDate, formatReportDateTime } from "@/lib/accountingDates";
 import { getInventoryGroupKey, getInventoryGroupLabel } from "@/lib/inventoryGrouping";
-import { getEquipmentOtnoPartNumber, getEquipmentRateOptions } from "@/lib/equipmentTargetWeeklyRates";
+import { getEquipmentOtnoPartNumber, getEquipmentRateOptions, getEquipmentTargetWeeklyRate } from "@/lib/equipmentTargetWeeklyRates";
 import { buildCombinedInventoryMatrix, openCombinedInventoryReport } from "@/lib/combinedInventoryReport";
 
 // Sort so that variants whose part number ends with a letter (e.g. "1105059A"
@@ -724,7 +724,7 @@ const InventoryOverview = ({ externalSearch, chartOnly }: { externalSearch?: str
                   <TableHead className="text-center">Mass/Item</TableHead>
                   <TableHead className="text-center">Total Mass</TableHead>
                   <TableHead className="text-right">Rate Card / Week</TableHead>
-                  <TableHead className="text-right">Weekly Rate</TableHead>
+                  <TableHead className="text-right">Target Weekly Rate</TableHead>
                   <TableHead className="text-right">Unit Price</TableHead>
                 <TableHead className="text-center">Status</TableHead>
               </TableRow>
@@ -788,7 +788,7 @@ const InventoryOverview = ({ externalSearch, chartOnly }: { externalSearch?: str
                           )}
                         </TableCell>
                         <TableCell className="text-right font-medium">
-                          {formatCurrency(item.weekly_rate)}
+                          {formatCurrency(getEquipmentTargetWeeklyRate(item.part_number) ?? item.weekly_rate)}
                         </TableCell>
                         <TableCell className="text-right font-medium">
                           {formatCurrency(item.unit_price)}
