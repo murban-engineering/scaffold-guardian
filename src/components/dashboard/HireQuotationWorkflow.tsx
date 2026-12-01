@@ -726,6 +726,7 @@ const HireQuotationWorkflow = ({
     // Prevent stale quotation IDs from previous sessions from being reused
     // when starting a new quotation (including test-quotation flows).
     setSavedQuotationId(null);
+    setEquipmentBillingFrequency("weekly");
     setRemainingQuantities({});
     setDeliveryQuantities({});
     setSelectedDeliverySiteId("");
@@ -922,6 +923,14 @@ const HireQuotationWorkflow = ({
   }, [initialQuotation, initialStep, isTestQuotation, profile?.full_name, scaffolds]);
 
   const [equipmentItems, setEquipmentItems] = useState<EquipmentItem[]>([]);
+  const [equipmentBillingFrequency, setEquipmentBillingFrequency] = useState<"weekly" | "monthly">("weekly");
+
+  useEffect(() => {
+    const firstItem = equipmentItems[0];
+    if (!firstItem) return;
+    const frequency = firstItem.billingFrequency === "monthly" ? "monthly" : "weekly";
+    if (frequency !== equipmentBillingFrequency) setEquipmentBillingFrequency(frequency);
+  }, [equipmentItems, equipmentBillingFrequency]);
   const [deliveryQuantities, setDeliveryQuantities] = useState<Record<string, string>>({});
   const [remainingQuantities, setRemainingQuantities] = useState<Record<string, number>>({});
   const [lastDeliveredQuantities, setLastDeliveredQuantities] = useState<Record<string, number> | null>(null);
@@ -1434,6 +1443,14 @@ const HireQuotationWorkflow = ({
     const discountRate = Math.min(Math.max(parseNumber(item.hireDiscount), 0), 100) / 100;
     return total + qty * Math.max(rate * (1 - discountRate), 0);
   }, 0), [equipmentItems]);
+
+  const monthlyRatesAvailable = useMemo(
+    () => equipmentItems.every((item) => {
+      const options = getEquipmentRateOptions(item.itemCode);
+      return !!options && options.minimum.monthly !== null && options.target.monthly !== null;
+    }),
+    [equipmentItems]
+  );
 
   const hasPreviousDelivery = useMemo(
     () => equipmentItems.some((item) => item.previouslyDelivered > 0),
@@ -1982,6 +1999,11 @@ const HireQuotationWorkflow = ({
       toast.success(`Updated quantity for ${scaffold.description || scaffold.part_number}`);
     } else {
       const inheritedDiscount = equipmentItems[0]?.hireDiscount ?? "0";
+      const options = getEquipmentRateOptions(scaffold.part_number);
+      if (equipmentBillingFrequency === "monthly" && (!options || options.target.monthly === null)) {
+        toast.error("No monthly hire rate is available for this item.");
+        return;
+      }
       const newItem: EquipmentItem = {
         id: crypto.randomUUID(),
         scaffoldId: scaffold.id,
@@ -1989,10 +2011,10 @@ const HireQuotationWorkflow = ({
         description: scaffold.description || scaffold.scaffold_type,
         unit: "pcs",
         qtyDelivered: String(getQuotationQuantity(qty)),
-        weeklyRate: String(getEquipmentTargetWeeklyRate(scaffold.part_number) ?? scaffold.weekly_rate ?? 0),
-        monthlyRate: "",
-        billingFrequency: "weekly",
-        rateTier: "target_weekly",
+        weeklyRate: String(options?.target.weekly ?? scaffold.weekly_rate ?? 0),
+        monthlyRate: equipmentBillingFrequency === "monthly" ? String(options?.target.monthly ?? "") : "",
+        billingFrequency: equipmentBillingFrequency,
+        rateTier: equipmentBillingFrequency === "monthly" ? "target_monthly" : "target_weekly",
         hireDiscount: inheritedDiscount,
         massPerItem: String(scaffold.mass_per_item || 0),
         notes: "",
@@ -3971,8 +3993,59 @@ const HireQuotationWorkflow = ({
               </div>
             </div>
 
-            <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-              Choose the minimum, target, or premium weekly rate, or the minimum or target monthly rate for each item. VAT is added separately.
+            <div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <Label htmlFor="equipment-billing-frequency" className="text-sm font-medium">Billing Frequency</Label>
+                <Select
+                  value={equipmentBillingFrequency}
+                  disabled={equipmentItems.some(isEquipmentItemLocked)}
+                  onValueChange={(value) => {
+                    const frequency = value as "weekly" | "monthly";
+                    if (frequency === "monthly" && !monthlyRatesAvailable) {
+                      toast.error("Monthly hire rates are not available for every selected item.");
+                      return;
+                    }
+                    setEquipmentBillingFrequency(frequency);
+                    setEquipmentItems((prev) => prev.map((item) => {
+                      const options = getEquipmentRateOptions(item.itemCode);
+                      if (!options) return { ...item, billingFrequency: "weekly", monthlyRate: "", rateTier: "custom" };
+                      const currentTier = item.rateTier === "custom"
+                        ? "target"
+                        : item.rateTier.split("_")[0] as EquipmentRateTier;
+                      const tier = frequency === "monthly" && currentTier === "premium" ? "target" : currentTier;
+                      const option = options[tier];
+                      if (frequency === "monthly") {
+                        if (option.monthly === null) return item;
+                        return {
+                          ...item,
+                          weeklyRate: String(option.weekly),
+                          monthlyRate: String(option.monthly),
+                          billingFrequency: "monthly",
+                          rateTier: `${tier}_monthly` as EquipmentRateSelection,
+                        };
+                      }
+                      return {
+                        ...item,
+                        weeklyRate: String(option.weekly),
+                        monthlyRate: "",
+                        billingFrequency: "weekly",
+                        rateTier: `${tier}_weekly` as EquipmentRateSelection,
+                      };
+                    }));
+                  }}
+                >
+                  <SelectTrigger id="equipment-billing-frequency" className="mt-1 h-9 w-full sm:w-64">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="weekly">Weekly billing</SelectItem>
+                    <SelectItem value="monthly" disabled={!monthlyRatesAvailable}>Monthly billing</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <p className="max-w-xl text-xs text-muted-foreground">
+                Monthly billing uses the full monthly hire charge for each billed month. Mid-month returns are not prorated. VAT is added separately.
+              </p>
             </div>
 
             {/* Equipment Table */}
@@ -3985,10 +4058,10 @@ const HireQuotationWorkflow = ({
                     <th className="px-3 py-2 text-left font-medium">Description</th>
                     <th className="px-3 py-2 text-right font-medium">Qty</th>
                     <th className="px-3 py-2 text-right font-medium">Mass/Item</th>
-                    <th className="px-3 py-2 text-right font-medium">Selected Rate</th>
+                    <th className="px-3 py-2 text-right font-medium">Selected {equipmentBillingFrequency === "monthly" ? "Monthly" : "Weekly"} Rate</th>
                     <th className="px-3 py-2 text-right font-medium">Discount (%)</th>
                     <th className="px-3 py-2 text-right font-medium">Hire</th>
-                    <th className="px-3 py-2 text-right font-medium">Total / Period</th>
+                    <th className="px-3 py-2 text-right font-medium">{equipmentBillingFrequency === "monthly" ? "Monthly Total" : "Weekly Total"}</th>
                     <th className="px-3 py-2 text-center font-medium">Actions</th>
                   </tr>
                 </thead>
@@ -4046,15 +4119,19 @@ const HireQuotationWorkflow = ({
                                 value={selectedRateTier}
                                 disabled={isEquipmentItemLocked(item)}
                                 onValueChange={(value) => {
-                                  const selection = value as EquipmentRateSelection;
-                                  const frequency = selection.endsWith("_monthly") ? "monthly" : "weekly";
-                                  const tier = selection.replace(/_(weekly|monthly)$/, "") as EquipmentRateTier;
+                                  const tier = value.replace(/_(weekly|monthly)$/, "") as EquipmentRateTier;
                                   const option = rateOptions[tier];
-                                  const nextMonthlyRate = frequency === "monthly" ? option.monthly : null;
-                                  if (frequency === "monthly" && nextMonthlyRate === null) return;
+                                  const monthlyRate = equipmentBillingFrequency === "monthly" ? option.monthly : null;
+                                  if (equipmentBillingFrequency === "monthly" && monthlyRate === null) return;
                                   setEquipmentItems((prev) => prev.map((entry, entryIndex) =>
                                     entryIndex === idx
-                                      ? { ...entry, weeklyRate: String(option.weekly), monthlyRate: nextMonthlyRate === null ? "" : String(nextMonthlyRate), billingFrequency: frequency, rateTier: selection }
+                                      ? {
+                                          ...entry,
+                                          weeklyRate: String(option.weekly),
+                                          monthlyRate: monthlyRate === null ? "" : String(monthlyRate),
+                                          billingFrequency: equipmentBillingFrequency,
+                                          rateTier: `${tier}_${equipmentBillingFrequency}` as EquipmentRateSelection,
+                                        }
                                       : entry
                                   ));
                                 }}
@@ -4063,18 +4140,20 @@ const HireQuotationWorkflow = ({
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  {(["minimum", "target", "premium"] as const).flatMap((tier) => {
+                                  {(equipmentBillingFrequency === "monthly"
+                                    ? (["minimum", "target"] as const)
+                                    : (["minimum", "target", "premium"] as const)
+                                  ).map((tier) => {
                                     const option = rateOptions[tier];
+                                    const amount = equipmentBillingFrequency === "monthly" ? option.monthly : option.weekly;
+                                    if (amount === null) return null;
+                                    const value = `${tier}_${equipmentBillingFrequency}` as EquipmentRateSelection;
                                     const label = tier.charAt(0).toUpperCase() + tier.slice(1);
-                                    const choices: { value: EquipmentRateSelection; frequency: "weekly" | "monthly"; amount: number }[] = [
-                                      { value: `${tier}_weekly` as EquipmentRateSelection, frequency: "weekly", amount: option.weekly },
-                                      ...(option.monthly === null ? [] : [{ value: `${tier}_monthly` as EquipmentRateSelection, frequency: "monthly" as const, amount: option.monthly }]),
-                                    ];
-                                    return choices.map((choice) => (
-                                      <SelectItem key={choice.value} value={choice.value}>
-                                        {label} {choice.frequency} · {formatCurrency(choice.amount)}/{choice.frequency === "weekly" ? "week" : "month"}
+                                    return (
+                                      <SelectItem key={value} value={value}>
+                                        {label} · {formatCurrency(amount)}/{equipmentBillingFrequency === "monthly" ? "month" : "week"}
                                       </SelectItem>
-                                    ));
+                                    );
                                   })}
                                   {selectedRateTier === "custom" && (
                                     <SelectItem value="custom" disabled>Current · {formatCurrency(rate)}/{isMonthly ? "month" : "week"}</SelectItem>
@@ -4129,12 +4208,13 @@ const HireQuotationWorkflow = ({
                          <td className="px-3 py-2 text-right">{equipmentItems.reduce((sum, item) => sum + parseNumber(item.qtyDelivered), 0)}</td>
                          <td colSpan={6}></td>
                        </tr>                        <tr className="bg-muted/40 font-semibold">
-                          <td colSpan={7} className="px-3 py-2 text-right">Weekly Hire Total:</td>
-                          <td className="px-3 py-2 text-right">{formatCurrency(weeklyHireTotal)}</td><td></td>
-                        </tr>
-                        <tr className="bg-muted/40 font-semibold">
-                          <td colSpan={7} className="px-3 py-2 text-right">Monthly Hire Total:</td>
-                          <td className="px-3 py-2 text-right">{formatCurrency(monthlyHireTotal)}</td><td></td>
+                          <td colSpan={7} className="px-3 py-2 text-right">
+                            {equipmentBillingFrequency === "monthly" ? "Monthly" : "Weekly"} Hire Total:
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            {formatCurrency(equipmentBillingFrequency === "monthly" ? monthlyHireTotal : weeklyHireTotal)}
+                          </td>
+                          <td></td>
                         </tr>
                      </>
                    )}
@@ -4198,9 +4278,9 @@ const HireQuotationWorkflow = ({
                         <th className="px-4 py-2 text-left font-semibold text-muted-foreground">Description</th>
                         <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Qty</th>
                         <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Mass/Item</th>
-                        <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Selected Rate</th>
+                        <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Selected {equipmentBillingFrequency === "monthly" ? "Monthly" : "Weekly"} Rate</th>
                         <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Discount %</th>
-                        <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Hire / Period</th>
+                        <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Hire / {equipmentBillingFrequency === "monthly" ? "Month" : "Week"}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -4224,12 +4304,12 @@ const HireQuotationWorkflow = ({
                         );
                       })}
                       <tr className="border-t-2 border-border bg-muted/30 font-semibold">
-                        <td colSpan={6} className="px-4 py-2 text-right">Weekly Total</td>
-                        <td className="px-4 py-2 text-right">{formatCurrency(weeklyHireTotal)}</td>
-                      </tr>
-                      <tr className="border-t border-border bg-muted/30 font-semibold">
-                        <td colSpan={6} className="px-4 py-2 text-right">Monthly Total</td>
-                        <td className="px-4 py-2 text-right">{formatCurrency(monthlyHireTotal)}</td>
+                        <td colSpan={6} className="px-4 py-2 text-right">
+                          {equipmentBillingFrequency === "monthly" ? "Monthly Total" : "Weekly Total"}
+                        </td>
+                        <td className="px-4 py-2 text-right">
+                          {formatCurrency(equipmentBillingFrequency === "monthly" ? monthlyHireTotal : weeklyHireTotal)}
+                        </td>
                       </tr>
                     </tbody>
                   </table>
