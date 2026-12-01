@@ -21,7 +21,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { formatReportDate, formatReportDateTime } from "@/lib/accountingDates";
 import { getInventoryGroupKey, getInventoryGroupLabel } from "@/lib/inventoryGrouping";
-import { getEquipmentRateOptions } from "@/lib/equipmentTargetWeeklyRates";
+import { getEquipmentOtnoPartNumber, getEquipmentRateOptions } from "@/lib/equipmentTargetWeeklyRates";
 import { buildCombinedInventoryMatrix, openCombinedInventoryReport } from "@/lib/combinedInventoryReport";
 
 // Sort so that variants whose part number ends with a letter (e.g. "1105059A"
@@ -715,7 +715,8 @@ const InventoryOverview = ({ externalSearch, chartOnly }: { externalSearch?: str
           <Table>
             <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[100px]">Part No.</TableHead>
+                  <TableHead className="w-[100px]">BOMI Part No.</TableHead>
+                  <TableHead className="w-[130px]">OTNO Part No.</TableHead>
                   <TableHead>Description</TableHead>
                   <TableHead className="text-center">Qty at Start</TableHead>
                   <TableHead className="text-center">Available</TableHead>
@@ -737,12 +738,13 @@ const InventoryOverview = ({ externalSearch, chartOnly }: { externalSearch?: str
                   const showHeader = group !== lastGroup;
                   lastGroup = group;
                   const rowMetrics = metricsById.get(item.id);
+                  const otnoPartNumber = getEquipmentOtnoPartNumber(item.part_number);
                   const rateOptions = getEquipmentRateOptions(item.part_number);
                   return (
                     <Fragment key={item.id}>
                       {showHeader && (
                         <TableRow key={`group-${group}`} className="bg-muted/50 hover:bg-muted/50">
-                          <TableCell colSpan={11} className="py-2 font-semibold text-xs uppercase tracking-wider text-muted-foreground">
+                          <TableCell colSpan={12} className="py-2 font-semibold text-xs uppercase tracking-wider text-muted-foreground">
                             {groupLabel}
                           </TableCell>
                         </TableRow>
@@ -750,6 +752,9 @@ const InventoryOverview = ({ externalSearch, chartOnly }: { externalSearch?: str
                       <TableRow key={item.id} className="hover:bg-muted/30">
                         <TableCell className="font-mono text-sm">
                           {item.part_number || "-"}
+                        </TableCell>
+                        <TableCell className="font-mono text-sm text-muted-foreground">
+                          {otnoPartNumber || "-"}
                         </TableCell>
                         <TableCell className="max-w-[250px] truncate">
                           {item.description || item.scaffold_type}
