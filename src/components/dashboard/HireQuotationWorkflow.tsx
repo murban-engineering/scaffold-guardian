@@ -646,7 +646,11 @@ const HireQuotationWorkflow = ({
       description: lineItem.description ?? "",
       unit: "pcs",
       qtyDelivered: String(lineItem.quantity ?? 0),
-      weeklyRate: String(lineItem.weekly_rate ?? 0),
+      weeklyRate: String(
+        lineItem.weekly_rate && lineItem.weekly_rate > 0
+          ? lineItem.weekly_rate
+          : getEquipmentTargetWeeklyRate(lineItem.part_number) ?? 0
+      ),
       hireDiscount: String(lineItem.hire_discount ?? 0),
       massPerItem: String(lineItem.mass_per_item ?? 0),
       notes: "",
@@ -820,7 +824,11 @@ const HireQuotationWorkflow = ({
           description: item.description ?? "",
           unit: "pcs",
           qtyDelivered: String(qtyToShow),
-          weeklyRate: String(item.weekly_rate ?? 0),
+          weeklyRate: String(
+            item.weekly_rate && item.weekly_rate > 0
+              ? item.weekly_rate
+              : getEquipmentTargetWeeklyRate(item.part_number) ?? 0
+          ),
           hireDiscount: String(item.hire_discount ?? 0),
           massPerItem: String(item.mass_per_item ?? 0),
           notes: "",
