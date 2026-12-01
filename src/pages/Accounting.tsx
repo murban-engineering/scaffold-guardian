@@ -303,9 +303,12 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
               <td>${escapeHtml(l.item)}</td>
               <td class="r">${l.quantity}</td>
               <td class="r">${escapeHtml(l.weeksLabel)}</td>
+              <td class="r">${currency.format(l.weeklyRate)}</td>
+              <td class="r">${l.discountRate}%</td>
+              <td class="r">${currency.format(l.effectiveWeeklyRate)}</td>
               <td class="r">${currency.format(l.lineTotal)}</td>
             </tr>`).join("")
-          : `<tr><td colspan="5" class="c">No items still on site for this batch.</td></tr>`;
+          : `<tr><td colspan="8" class="c">No items still on site for this batch.</td></tr>`;
 
         const returnedBlock = returnedLines.length > 0
           ? `
@@ -315,7 +318,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
               </div>
               <table style="page-break-inside:avoid;break-inside:avoid;">
                 <thead><tr>
-                  <th>Part No</th><th>Description</th><th class="r">Qty Returned</th><th class="r">Return Date</th><th class="r">Period</th><th class="r">Amount (KES)</th>
+                  <th>Part No</th><th>Description</th><th class="r">Qty Returned</th><th class="r">Return Date</th><th class="r">Period</th><th class="r">Selected Weekly Rate (KES)</th><th class="r">Discount</th><th class="r">Net Weekly Rate (KES)</th><th class="r">Amount (KES)</th>
                 </tr></thead>
                 <tbody>
                   ${returnedLines.map(l => `
@@ -325,12 +328,15 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
                       <td class="r">${l.quantity}</td>
                       <td class="r">${escapeHtml(l.returnDate ? formatReportDate(l.returnDate) : "-")}</td>
                       <td class="r">${escapeHtml(l.weeksLabel)}</td>
+                      <td class="r">${currency.format(l.weeklyRate)}</td>
+                      <td class="r">${l.discountRate}%</td>
+                      <td class="r">${currency.format(l.effectiveWeeklyRate)}</td>
                       <td class="r">${currency.format(l.lineTotal)}</td>
                     </tr>`).join("")}
                 </tbody>
                 <tfoot>
                   <tr style="background:#fdf5f5;">
-                    <td colspan="5" style="text-align:right;font-weight:700;font-size:8.5px;">Returned items subtotal (billed to return date)</td>
+                    <td colspan="8" style="text-align:right;font-weight:700;font-size:8.5px;">Returned items subtotal (billed to return date)</td>
                     <td class="r" style="font-weight:700;">${currency.format(returnedLines.reduce((s, l) => s + l.lineTotal, 0))}</td>
                   </tr>
                 </tfoot>
@@ -353,12 +359,12 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
             </div>
             <table style="page-break-inside:avoid;break-inside:avoid;">
               <thead><tr>
-                <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th><th class="r">Amount (KES)</th>
+                <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th><th class="r">Selected Weekly Rate (KES)</th><th class="r">Discount</th><th class="r">Net Weekly Rate (KES)</th><th class="r">Amount (KES)</th>
               </tr></thead>
               <tbody>${batchRows}</tbody>
               <tfoot>
                 <tr style="background:#f9fafb;">
-                  <td colspan="4" style="text-align:right;font-weight:700;font-size:8.5px;">Batch ${batch.batchNumber} Subtotal (on hire)</td>
+                  <td colspan="7" style="text-align:right;font-weight:700;font-size:8.5px;">Batch ${batch.batchNumber} Subtotal (on hire)</td>
                   <td class="r" style="font-weight:700;">${currency.format(onHireLines.reduce((s, l) => s + l.lineTotal, 0))}</td>
                 </tr>
               </tfoot>
@@ -377,7 +383,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
     : (invoice.hireBreakdown.length > 0
         ? `<table>
             <thead><tr>
-              <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Weeks</th><th class="r">Amount (KES)</th>
+              <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Weeks</th><th class="r">Selected Weekly Rate (KES)</th><th class="r">Discount</th><th class="r">Net Weekly Rate (KES)</th><th class="r">Amount (KES)</th>
             </tr></thead>
             <tbody>
               ${invoice.hireBreakdown.map(l => `
@@ -386,11 +392,14 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
                   <td>${escapeHtml(l.item)}</td>
                   <td class="r">${l.quantity}</td>
                   <td class="r">${escapeHtml(l.weeksLabel)}</td>
+                  <td class="r">${currency.format(l.weeklyRate)}</td>
+                  <td class="r">${l.discountRate}%</td>
+                  <td class="r">${currency.format(l.effectiveWeeklyRate)}</td>
                   <td class="r">${currency.format(l.lineTotal)}</td>
                 </tr>`).join("")}
             </tbody>
           </table>`
-        : `<table><thead><tr><th colspan="5">No hire items.</th></tr></thead></table>`);
+        : `<table><thead><tr><th colspan="8">No hire items.</th></tr></thead></table>`);
 
   const policyRows = invoice.policyBreakdown.length > 0
     ? invoice.policyBreakdown.map(l => `
@@ -1176,12 +1185,13 @@ const Accounting = () => {
           description: s.description || s.part_number,
         });
       }
-      const resolveMeta = (partNo: string): LineItemMeta | undefined => {
+      const resolveLineItemMeta = (partNo: string): LineItemMeta | undefined => {
         const direct = lineItemMetaByPart.get(partNo);
         if (direct) return direct;
-        const key = normalisePart(partNo);
-        return lineItemMetaByNormalised.get(key) ?? scaffoldMetaByNormalised.get(key);
+        return lineItemMetaByNormalised.get(normalisePart(partNo));
       };
+      const resolveMeta = (partNo: string): LineItemMeta | undefined =>
+        resolveLineItemMeta(partNo) ?? scaffoldMetaByNormalised.get(normalisePart(partNo));
 
 
       // ── Build per-batch billing from delivery history ────────────────────────
@@ -1244,9 +1254,11 @@ const Accounting = () => {
         const lines: HireLineBreakdown[] = [];
         for (const item of rec.items ?? []) {
           const partNo = item.itemCode || "-";
-          const meta = resolveMeta(partNo);
-          const weeklyRate = item.weeklyRate ?? meta?.weeklyRate ?? 0;
-          const discountRate = item.hireDiscount ?? meta?.discountRate ?? 0;
+          const selectedMeta = resolveLineItemMeta(partNo);
+          const meta = selectedMeta ?? resolveMeta(partNo);
+          // Current Equipment selection is authoritative; the dispatch snapshot supports older quotes.
+          const weeklyRate = selectedMeta?.weeklyRate ?? item.weeklyRate ?? meta?.weeklyRate ?? 0;
+          const discountRate = selectedMeta?.discountRate ?? item.hireDiscount ?? meta?.discountRate ?? 0;
           const effectiveWeeklyRate = Math.max(
             weeklyRate * (1 - Math.min(Math.max(discountRate, 0), 100) / 100),
             0
