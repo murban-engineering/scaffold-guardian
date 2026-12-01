@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Printer, CalendarDays, DollarSign, Users, Search, ClipboardList } from "lucide-react";
 import { generateHireQuotationReportPDF, HireQuotationReportData } from "@/lib/pdfGenerator";
 import { asDateOrToday, formatReportDate, formatReportDateTime, resolveDispatchDateFromHistoryPayload, toIsoDateOrToday } from "@/lib/accountingDates";
+import { getEquipmentTargetWeeklyRate } from "@/lib/equipmentTargetWeeklyRates";
 
 const currency = new Intl.NumberFormat("en-KE", {
   style: "currency",
@@ -1151,7 +1152,9 @@ const Accounting = () => {
       const lineItemMetaByPart = new Map<string, LineItemMeta>();
       for (const li of lineItems) {
         if (!li.part_number) continue;
-        const weeklyRate = li.weekly_rate ?? 0;
+        const weeklyRate = li.weekly_rate && li.weekly_rate > 0
+          ? li.weekly_rate
+          : getEquipmentTargetWeeklyRate(li.part_number) ?? 0;
         const discountRate = Math.min(Math.max(li.hire_discount ?? 0, 0), 100);
         const effectiveWeeklyRate = Math.max(weeklyRate * (1 - discountRate / 100), 0);
         lineItemMetaByPart.set(li.part_number, {
@@ -1349,7 +1352,9 @@ const Accounting = () => {
         if (qty === 0 && li.part_number) {
           qty = deliveryHistoryQtyMap.get(li.part_number) ?? 0;
         }
-        const weeklyRate = li.weekly_rate ?? 0;
+        const weeklyRate = li.weekly_rate && li.weekly_rate > 0
+          ? li.weekly_rate
+          : getEquipmentTargetWeeklyRate(li.part_number) ?? 0;
         const discountRate = Math.min(Math.max(li.hire_discount ?? 0, 0), 100);
         const effectiveWeeklyRate = Math.max(weeklyRate * (1 - discountRate / 100), 0);
         const lineTotal = qty * effectiveWeeklyRate * hireWeeks;
