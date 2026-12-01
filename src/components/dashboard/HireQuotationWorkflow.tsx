@@ -32,7 +32,7 @@ import { DeliveryHistorySection, DeliveryRecord } from "./DeliveryHistorySection
 import { ReturnHistorySection, ReturnRecord } from "./ReturnHistorySection";
 import { useClientSites, useAllClientSites, useCreateClientSite, useUpdateClientSite, useDeleteClientSite, deriveSiteNumber, ClientSite } from "@/hooks/useClientSites";
 import { Switch } from "@/components/ui/switch";
-import { getEquipmentRateOptions, getEquipmentRateTierForWeeklyRate, getEquipmentTargetWeeklyRate, type EquipmentRateTier } from "@/lib/equipmentTargetWeeklyRates";
+import { getEquipmentOtnoPartNumber, getEquipmentRateOptions, getEquipmentRateTierForWeeklyRate, getEquipmentTargetWeeklyRate, type EquipmentRateTier } from "@/lib/equipmentTargetWeeklyRates";
 import { getQuotationQuantity } from "@/lib/quotationQuantity";
 
 export type StepKey = "client" | "equipment" | "quotation" | "site-master" | "hire-delivery" | "delivery" | "return";
@@ -3228,10 +3228,12 @@ const HireQuotationWorkflow = ({
     if (normalizedItemCodeSearch) {
       const matches = inventoryScaffolds.filter((scaffold) => {
         const partNumber = scaffold.part_number?.toLowerCase() ?? "";
+        const otnoPartNumber = getEquipmentOtnoPartNumber(scaffold.part_number)?.toLowerCase() ?? "";
         const description = scaffold.description?.toLowerCase() ?? "";
         const scaffoldType = scaffold.scaffold_type?.toLowerCase() ?? "";
         return (
           partNumber.includes(normalizedItemCodeSearch) ||
+          otnoPartNumber.includes(normalizedItemCodeSearch) ||
           description.includes(normalizedItemCodeSearch) ||
           scaffoldType.includes(normalizedItemCodeSearch)
         );
@@ -3256,7 +3258,9 @@ const HireQuotationWorkflow = ({
     const normalizedValue = value.trim().toLowerCase();
     if (!normalizedValue) return;
     const exactMatch = inventoryScaffolds.find(
-      scaffold => (scaffold.part_number ?? "").toLowerCase() === normalizedValue
+      scaffold =>
+        (scaffold.part_number ?? "").toLowerCase() === normalizedValue ||
+        getEquipmentOtnoPartNumber(scaffold.part_number)?.toLowerCase() === normalizedValue
     );
     if (exactMatch) {
       setSelectedScaffoldId(exactMatch.id);
@@ -3860,7 +3864,7 @@ const HireQuotationWorkflow = ({
                                   </div>
                                 )}
                                 <SelectItem value={scaffold.id}>
-                                  {scaffold.part_number} - {scaffold.description || scaffold.scaffold_type} 
+                                  BOMI: {scaffold.part_number || "-"} | OTNO: {getEquipmentOtnoPartNumber(scaffold.part_number) || "-"} - {scaffold.description || scaffold.scaffold_type} 
                                   (Status: {scaffold.status}, Qty: {scaffold.quantity}, Remaining: {remainingQty}, Rate: {formatCurrency(getEquipmentTargetWeeklyRate(scaffold.part_number) ?? scaffold.weekly_rate ?? 0)}/week)
                                 </SelectItem>
                               </React.Fragment>
@@ -3915,7 +3919,8 @@ const HireQuotationWorkflow = ({
               <table className="w-full text-sm">
                 <thead className="bg-muted/40">
                   <tr>
-                    <th className="px-3 py-2 text-left font-medium">Part No</th>
+                    <th className="px-3 py-2 text-left font-medium">BOMI Part No</th>
+                    <th className="px-3 py-2 text-left font-medium">OTNO Part No</th>
                     <th className="px-3 py-2 text-left font-medium">Description</th>
                     <th className="px-3 py-2 text-right font-medium">Qty</th>
                     <th className="px-3 py-2 text-right font-medium">Mass/Item</th>
@@ -3929,7 +3934,7 @@ const HireQuotationWorkflow = ({
                 <tbody>
                   {equipmentItems.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
+                      <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
                         No equipment added. Select items from inventory above.
                       </td>
                     </tr>
@@ -3945,7 +3950,8 @@ const HireQuotationWorkflow = ({
                       const weeklyTotal = qty * hireRate;
                       return (
                         <tr key={item.id} className="border-t border-border">
-                          <td className="px-3 py-2">{item.itemCode || "-"}</td>
+                          <td className="px-3 py-2 font-mono">{item.itemCode || "-"}</td>
+                          <td className="px-3 py-2 font-mono text-muted-foreground">{getEquipmentOtnoPartNumber(item.itemCode) || "-"}</td>
                           <td className="px-3 py-2">{item.description}</td>
                           <td className="px-3 py-2 text-right">
                             <Input
