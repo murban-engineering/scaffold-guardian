@@ -21,6 +21,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { formatReportDate, formatReportDateTime } from "@/lib/accountingDates";
 import { getInventoryGroupKey, getInventoryGroupLabel } from "@/lib/inventoryGrouping";
+import { getEquipmentRateOptions } from "@/lib/equipmentTargetWeeklyRates";
 import { buildCombinedInventoryMatrix, openCombinedInventoryReport } from "@/lib/combinedInventoryReport";
 
 // Sort so that variants whose part number ends with a letter (e.g. "1105059A"
@@ -721,6 +722,7 @@ const InventoryOverview = ({ externalSearch, chartOnly }: { externalSearch?: str
                   <TableHead className="text-center">On Hire</TableHead>
                   <TableHead className="text-center">Mass/Item</TableHead>
                   <TableHead className="text-center">Total Mass</TableHead>
+                  <TableHead className="text-right">Rate Card / Week</TableHead>
                   <TableHead className="text-right">Weekly Rate</TableHead>
                   <TableHead className="text-right">Unit Price</TableHead>
                 <TableHead className="text-center">Status</TableHead>
@@ -735,11 +737,12 @@ const InventoryOverview = ({ externalSearch, chartOnly }: { externalSearch?: str
                   const showHeader = group !== lastGroup;
                   lastGroup = group;
                   const rowMetrics = metricsById.get(item.id);
+                  const rateOptions = getEquipmentRateOptions(item.part_number);
                   return (
                     <Fragment key={item.id}>
                       {showHeader && (
                         <TableRow key={`group-${group}`} className="bg-muted/50 hover:bg-muted/50">
-                          <TableCell colSpan={10} className="py-2 font-semibold text-xs uppercase tracking-wider text-muted-foreground">
+                          <TableCell colSpan={11} className="py-2 font-semibold text-xs uppercase tracking-wider text-muted-foreground">
                             {groupLabel}
                           </TableCell>
                         </TableRow>
@@ -767,6 +770,17 @@ const InventoryOverview = ({ externalSearch, chartOnly }: { externalSearch?: str
                           {item.mass_per_item && rowMetrics
                             ? `${((item.mass_per_item) * (rowMetrics.openingStock)).toFixed(2)} kg`
                             : "-"}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {rateOptions ? (
+                            <div className="space-y-0.5 text-xs">
+                              <div><span className="text-muted-foreground">Min:</span> {formatCurrency(rateOptions.minimum.weekly)}</div>
+                              <div><span className="text-muted-foreground">Target:</span> {formatCurrency(rateOptions.target.weekly)}</div>
+                              <div><span className="text-muted-foreground">Premium:</span> {formatCurrency(rateOptions.premium.weekly)}</div>
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">-</span>
+                          )}
                         </TableCell>
                         <TableCell className="text-right font-medium">
                           {formatCurrency(item.weekly_rate)}
