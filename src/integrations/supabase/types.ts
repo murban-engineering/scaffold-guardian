@@ -391,15 +391,18 @@ export type Database = {
       quotation_line_items: {
         Row: {
           balance_quantity: number | null
+          billing_frequency: string | null
           created_at: string
           delivered_quantity: number | null
           description: string | null
           hire_discount: number | null
           id: string
           mass_per_item: number | null
+          monthly_rate: number | null
           part_number: string | null
           quantity: number
           quotation_id: string
+          rate_tier: string | null
           return_balance_quantity: number | null
           returned_quantity: number | null
           scaffold_id: string | null
@@ -410,15 +413,18 @@ export type Database = {
         }
         Insert: {
           balance_quantity?: number | null
+          billing_frequency?: string | null
           created_at?: string
           delivered_quantity?: number | null
           description?: string | null
           hire_discount?: number | null
           id?: string
           mass_per_item?: number | null
+          monthly_rate?: number | null
           part_number?: string | null
           quantity?: number
           quotation_id: string
+          rate_tier?: string | null
           return_balance_quantity?: number | null
           returned_quantity?: number | null
           scaffold_id?: string | null
@@ -429,15 +435,18 @@ export type Database = {
         }
         Update: {
           balance_quantity?: number | null
+          billing_frequency?: string | null
           created_at?: string
           delivered_quantity?: number | null
           description?: string | null
           hire_discount?: number | null
           id?: string
           mass_per_item?: number | null
+          monthly_rate?: number | null
           part_number?: string | null
           quantity?: number
           quotation_id?: string
+          rate_tier?: string | null
           return_balance_quantity?: number | null
           returned_quantity?: number | null
           scaffold_id?: string | null

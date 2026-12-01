@@ -8,6 +8,20 @@
       "when": 1792469340173,
       "tag": "0000_guard_add_scaffold_page_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796094509383,
+      "tag": "0001_quotation_line_item_rate_selection",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796094610930,
+      "tag": "0002_quotation_line_item_custom_rate_tier",
+      "breakpoints": true
     }
   ]
 }

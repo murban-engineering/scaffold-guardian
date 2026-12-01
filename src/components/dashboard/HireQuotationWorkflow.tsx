@@ -32,6 +32,7 @@ import { DeliveryHistorySection, DeliveryRecord } from "./DeliveryHistorySection
 import { ReturnHistorySection, ReturnRecord } from "./ReturnHistorySection";
 import { useClientSites, useAllClientSites, useCreateClientSite, useUpdateClientSite, useDeleteClientSite, deriveSiteNumber, ClientSite } from "@/hooks/useClientSites";
 import { Switch } from "@/components/ui/switch";
+import { getEquipmentOtnoPartNumber, getEquipmentRateOptions, getEquipmentRateTierForWeeklyRate, getEquipmentTargetWeeklyRate, type EquipmentRateTier } from "@/lib/equipmentTargetWeeklyRates";
 import { getQuotationQuantity } from "@/lib/quotationQuantity";
 
 export type StepKey = "client" | "equipment" | "quotation" | "site-master" | "hire-delivery" | "delivery" | "return";
@@ -645,7 +646,11 @@ const HireQuotationWorkflow = ({
       description: lineItem.description ?? "",
       unit: "pcs",
       qtyDelivered: String(lineItem.quantity ?? 0),
-      weeklyRate: String(lineItem.weekly_rate ?? 0),
+      weeklyRate: String(
+        lineItem.weekly_rate && lineItem.weekly_rate > 0
+          ? lineItem.weekly_rate
+          : getEquipmentTargetWeeklyRate(lineItem.part_number) ?? 0
+      ),
       hireDiscount: String(lineItem.hire_discount ?? 0),
       massPerItem: String(lineItem.mass_per_item ?? 0),
       notes: "",
@@ -819,7 +824,11 @@ const HireQuotationWorkflow = ({
           description: item.description ?? "",
           unit: "pcs",
           qtyDelivered: String(qtyToShow),
-          weeklyRate: String(item.weekly_rate ?? 0),
+          weeklyRate: String(
+            item.weekly_rate && item.weekly_rate > 0
+              ? item.weekly_rate
+              : getEquipmentTargetWeeklyRate(item.part_number) ?? 0
+          ),
           hireDiscount: String(item.hire_discount ?? 0),
           massPerItem: String(item.mass_per_item ?? 0),
           notes: "",
@@ -1937,7 +1946,7 @@ const HireQuotationWorkflow = ({
         description: scaffold.description || scaffold.scaffold_type,
         unit: "pcs",
         qtyDelivered: String(getQuotationQuantity(qty)),
-        weeklyRate: String(scaffold.weekly_rate || 0),
+        weeklyRate: String(getEquipmentTargetWeeklyRate(scaffold.part_number) ?? scaffold.weekly_rate ?? 0),
         hireDiscount: inheritedDiscount,
         massPerItem: String(scaffold.mass_per_item || 0),
         notes: "",
@@ -2107,6 +2116,8 @@ const HireQuotationWorkflow = ({
         quantityDelivered: deliveredQty,
         balanceAfter,
         massPerItem,
+        weeklyRate: parseNumber(item.weeklyRate),
+        hireDiscount: parseNumber(item.hireDiscount),
         totalMass: deliveredQty * massPerItem,
       };
     }).filter(item => item.quantityDelivered > 0);
@@ -3225,10 +3236,12 @@ const HireQuotationWorkflow = ({
     if (normalizedItemCodeSearch) {
       const matches = inventoryScaffolds.filter((scaffold) => {
         const partNumber = scaffold.part_number?.toLowerCase() ?? "";
+        const otnoPartNumber = getEquipmentOtnoPartNumber(scaffold.part_number)?.toLowerCase() ?? "";
         const description = scaffold.description?.toLowerCase() ?? "";
         const scaffoldType = scaffold.scaffold_type?.toLowerCase() ?? "";
         return (
           partNumber.includes(normalizedItemCodeSearch) ||
+          otnoPartNumber.includes(normalizedItemCodeSearch) ||
           description.includes(normalizedItemCodeSearch) ||
           scaffoldType.includes(normalizedItemCodeSearch)
         );
@@ -3253,7 +3266,9 @@ const HireQuotationWorkflow = ({
     const normalizedValue = value.trim().toLowerCase();
     if (!normalizedValue) return;
     const exactMatch = inventoryScaffolds.find(
-      scaffold => (scaffold.part_number ?? "").toLowerCase() === normalizedValue
+      scaffold =>
+        (scaffold.part_number ?? "").toLowerCase() === normalizedValue ||
+        getEquipmentOtnoPartNumber(scaffold.part_number)?.toLowerCase() === normalizedValue
     );
     if (exactMatch) {
       setSelectedScaffoldId(exactMatch.id);
@@ -3857,8 +3872,8 @@ const HireQuotationWorkflow = ({
                                   </div>
                                 )}
                                 <SelectItem value={scaffold.id}>
-                                  {scaffold.part_number} - {scaffold.description || scaffold.scaffold_type} 
-                                  (Status: {scaffold.status}, Qty: {scaffold.quantity}, Remaining: {remainingQty}, Rate: {formatCurrency(scaffold.weekly_rate || 0)}/week)
+                                  {scaffold.part_number || "-"} | OTNO: {getEquipmentOtnoPartNumber(scaffold.part_number) || "-"} - {scaffold.description || scaffold.scaffold_type} 
+                                  (Status: {scaffold.status}, Qty: {scaffold.quantity}, Remaining: {remainingQty}, Rate: {formatCurrency(getEquipmentTargetWeeklyRate(scaffold.part_number) ?? scaffold.weekly_rate ?? 0)}/week)
                                 </SelectItem>
                               </React.Fragment>
                             );
@@ -3903,12 +3918,17 @@ const HireQuotationWorkflow = ({
               </div>
             </div>
 
+            <div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+              Choose a MINIMUM, TARGET, or PREMIUM weekly rate for each item. Monthly card prices appear in the selector for reference; VAT is added separately.
+            </div>
+
             {/* Equipment Table */}
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-sm">
                 <thead className="bg-muted/40">
                   <tr>
-                    <th className="px-3 py-2 text-left font-medium">Part No</th>
+                    <th className="px-3 py-2 text-left font-medium">BOMI Part No</th>
+                    <th className="px-3 py-2 text-left font-medium">OTNO Part No</th>
                     <th className="px-3 py-2 text-left font-medium">Description</th>
                     <th className="px-3 py-2 text-right font-medium">Qty</th>
                     <th className="px-3 py-2 text-right font-medium">Mass/Item</th>
@@ -3922,7 +3942,7 @@ const HireQuotationWorkflow = ({
                 <tbody>
                   {equipmentItems.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
+                      <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
                         No equipment added. Select items from inventory above.
                       </td>
                     </tr>
@@ -3930,13 +3950,16 @@ const HireQuotationWorkflow = ({
                     equipmentItems.map((item, idx) => {
                       const qty = parseNumber(item.qtyDelivered);
                       const rate = parseNumber(item.weeklyRate);
+                      const rateOptions = getEquipmentRateOptions(item.itemCode);
+                      const selectedRateTier = getEquipmentRateTierForWeeklyRate(item.itemCode, rate);
                       const mass = parseNumber(item.massPerItem);
                       const discountRate = Math.min(Math.max(parseNumber(item.hireDiscount), 0), 100) / 100;
                       const hireRate = Math.max(rate * (1 - discountRate), 0);
                       const weeklyTotal = qty * hireRate;
                       return (
                         <tr key={item.id} className="border-t border-border">
-                          <td className="px-3 py-2">{item.itemCode || "-"}</td>
+                          <td className="px-3 py-2 font-mono">{item.itemCode || "-"}</td>
+                          <td className="px-3 py-2 font-mono text-muted-foreground">{getEquipmentOtnoPartNumber(item.itemCode) || "-"}</td>
                           <td className="px-3 py-2">{item.description}</td>
                           <td className="px-3 py-2 text-right">
                             <Input
@@ -3961,7 +3984,48 @@ const HireQuotationWorkflow = ({
                             />
                           </td>
                           <td className="px-3 py-2 text-right">{mass ? `${mass} kg` : "-"}</td>
-                          <td className="px-3 py-2 text-right">{formatCurrency(rate)}</td>
+                          <td className="px-3 py-2 text-right">
+                            {rateOptions ? (
+                              <Select
+                                value={selectedRateTier}
+                                disabled={isEquipmentItemLocked(item)}
+                                onValueChange={(value) => {
+                                  const tier = value as EquipmentRateTier;
+                                  const nextRate = rateOptions[tier].weekly;
+                                  setEquipmentItems((prev) =>
+                                    prev.map((entry, entryIndex) =>
+                                      entryIndex === idx
+                                        ? { ...entry, weeklyRate: String(nextRate) }
+                                        : entry
+                                    )
+                                  );
+                                }}
+                              >
+                                <SelectTrigger className="ml-auto h-8 min-w-[190px]">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {(["minimum", "target", "premium"] as const).map((tier) => {
+                                    const option = rateOptions[tier];
+                                    const label = tier.charAt(0).toUpperCase() + tier.slice(1);
+                                    const monthly = option.monthly === null ? "" : ` · ${formatCurrency(option.monthly)}/month`;
+                                    return (
+                                      <SelectItem key={tier} value={tier}>
+                                        {`${label} · ${formatCurrency(option.weekly)}/week${monthly}`}
+                                      </SelectItem>
+                                    );
+                                  })}
+                                  {selectedRateTier === "custom" && (
+                                    <SelectItem value="custom" disabled>
+                                      Current · {formatCurrency(rate)}/week
+                                    </SelectItem>
+                                  )}
+                                </SelectContent>
+                              </Select>
+                            ) : (
+                              formatCurrency(rate)
+                            )}
+                          </td>
                           <td className="px-3 py-2 text-right">
                             <Input
                               type="number"
