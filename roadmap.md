@@ -13,3 +13,7 @@
 # Quotation quantities beyond current stock
 - [x] Remove current-stock caps when adding or editing equipment in new and continued quotations; retain dispatch stock checks.
 - [x] Run the quantity tests and typecheck; verify stock checks remain on dispatch.
+
+# New quotation equipment rates
+- [ ] Add rate-sheet minimum, target, and premium choices with weekly/monthly billing to new quotation equipment; persist selected rates so Accounting uses them.
+- [ ] Prorate monthly rates by billable calendar days; preserve existing quotation billing behavior and test rate limits and proration.
