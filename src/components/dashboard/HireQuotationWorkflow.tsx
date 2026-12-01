@@ -3872,7 +3872,7 @@ const HireQuotationWorkflow = ({
                                   </div>
                                 )}
                                 <SelectItem value={scaffold.id}>
-                                  BOMI: {scaffold.part_number || "-"} | OTNO: {getEquipmentOtnoPartNumber(scaffold.part_number) || "-"} - {scaffold.description || scaffold.scaffold_type} 
+                                  {scaffold.part_number || "-"} | OTNO: {getEquipmentOtnoPartNumber(scaffold.part_number) || "-"} - {scaffold.description || scaffold.scaffold_type} 
                                   (Status: {scaffold.status}, Qty: {scaffold.quantity}, Remaining: {remainingQty}, Rate: {formatCurrency(getEquipmentTargetWeeklyRate(scaffold.part_number) ?? scaffold.weekly_rate ?? 0)}/week)
                                 </SelectItem>
                               </React.Fragment>
