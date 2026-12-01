@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { differenceInCalendarDays, format, endOfMonth, addMonths, addDays, startOfMonth, isBefore, isSameMonth } from "date-fns";
+import { differenceInCalendarDays, format, addDays, addMonths, isBefore } from "date-fns";
 import Sidebar from "@/components/layout/Sidebar";
 import Header from "@/components/layout/Header";
 import { useHireQuotations } from "@/hooks/useHireQuotations";
@@ -87,30 +87,19 @@ const calculateBillableDays = (dispatchDateValue: string, billingDate: Date) => 
 /** Fractional weeks (days / 7) used for billing calculations. */
 const billableDaysToWeeks = (days: number) => days / 7;
 
-/** Bills each calendar day as a fraction of that month’s selected rate. */
-const calculateMonthlyBillingUnits = (startExclusive: string | Date, endInclusive: string | Date) => {
-  const toUtcDay = (value: string | Date) => {
-    const date = value instanceof Date ? value : asDateOrToday(value);
-    return new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  };
-  const cursor = toUtcDay(startExclusive);
-  const end = toUtcDay(endInclusive);
-  cursor.setUTCDate(cursor.getUTCDate() + 1);
-  let units = 0;
-  while (cursor <= end) {
-    const daysInMonth = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0)).getUTCDate();
-    units += 1 / daysInMonth;
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-  return units;
+/** Each started monthly hire period is billed at the full monthly rate. */
+const calculateFullMonthlyPeriods = (startValue: string | Date, endValue: string | Date) => {
+  const start = startValue instanceof Date ? startValue : asDateOrToday(startValue);
+  const end = endValue instanceof Date ? endValue : asDateOrToday(endValue);
+  if (isBefore(end, start)) return 0;
+
+  let periods = 1;
+  while (isBefore(addMonths(start, periods), end)) periods += 1;
+  return periods;
 };
 
-const formatMonthlyUnitsLabel = (units: number) => {
-  if (units <= 0) return "0 months";
-  const rounded = Math.round(units);
-  if (Math.abs(units - rounded) < 0.0001) return `${rounded} month${rounded === 1 ? "" : "s"}`;
-  return `${units.toFixed(2)} months`;
-};
+const formatMonthlyUnitsLabel = (units: number) =>
+  `${units} month${units === 1 ? "" : "s"}`;
 
 /** Human-readable label: "2 weeks 4 days", "1 week", "3 days", etc. */
 const formatWeeksDaysLabel = (days: number) => {
@@ -1329,7 +1318,7 @@ const Accounting = () => {
             const retDays = Math.min(calculateBillableDays(batchDispatchDate, asDateOrToday(returnDateForBilling)), batchDays);
             const retWeeks = billableDaysToWeeks(retDays);
             const retLabel = formatWeeksDaysLabel(retDays);
-            const retMonths = calculateMonthlyBillingUnits(batchDispatchDate, returnDateForBilling);
+            const retMonths = calculateFullMonthlyPeriods(batchDispatchDate, returnDateForBilling);
             const retTotal = applied * (billingFrequency === "monthly" ? effectiveMonthlyRate * retMonths : effectiveWeeklyRate * retWeeks);
             lines.push({
               partNumber: partNo,
@@ -1357,7 +1346,7 @@ const Accounting = () => {
 
           // Remaining qty still on hire — bill through current billing date
           if (qty > 0) {
-            const batchMonths = calculateMonthlyBillingUnits(batchDispatchDate, bd);
+            const batchMonths = calculateFullMonthlyPeriods(batchDispatchDate, bd);
             const lineTotal = qty * (billingFrequency === "monthly" ? effectiveMonthlyRate * batchMonths : effectiveWeeklyRate * batchWeeks);
             lines.push({
               partNumber: partNo,
@@ -1422,7 +1411,7 @@ const Accounting = () => {
         const discountRate = Math.min(Math.max(li.hire_discount ?? 0, 0), 100);
         const effectiveWeeklyRate = Math.max(weeklyRate * (1 - discountRate / 100), 0);
         const effectiveMonthlyRate = Math.max(monthlyRate * (1 - discountRate / 100), 0);
-        const monthlyUnits = calculateMonthlyBillingUnits(dispatchDate, bd);
+        const monthlyUnits = calculateFullMonthlyPeriods(dispatchDate, bd);
         const lineTotal = qty * (billingFrequency === "monthly" ? effectiveMonthlyRate * monthlyUnits : effectiveWeeklyRate * hireWeeks);
         return {
           partNumber: li.part_number || "-",
@@ -1509,46 +1498,39 @@ const Accounting = () => {
     [filteredInvoices]
   );
 
-  // Generate monthly invoices from dispatch date to billing date
+  // Generate one monthly invoice for each started hire month.
   const generateMonthlyInvoices = (invoice: ClientInvoice) => {
     const dispatchDate = asDateOrToday(invoice.dispatchDate);
     const bd = asDateOrToday(billingDate);
-    const months: { label: string; startDate: Date; endDate: Date }[] = [];
-    let current = startOfMonth(dispatchDate);
-    while (isBefore(current, bd) || format(current, "yyyy-MM") === format(bd, "yyyy-MM")) {
-      const monthEnd = endOfMonth(current);
-      // Always use the full end of month as the billing date for monthly invoices
-      months.push({ label: format(current, "MMMM yyyy"), startDate: startOfMonth(current), endDate: monthEnd });
-      current = addMonths(current, 1);
-    }
-    return months;
+    const periodCount = calculateFullMonthlyPeriods(dispatchDate, bd);
+
+    return Array.from({ length: periodCount }, (_, index) => {
+      const startDate = addMonths(dispatchDate, index);
+      const endDate = addDays(addMonths(dispatchDate, index + 1), -1);
+      return {
+        label: `${format(startDate, "d MMM yyyy")} – ${format(endDate, "d MMM yyyy")}`,
+        startDate,
+        endDate,
+      };
+    });
   };
 
-  const openMonthlyInvoice = (invoice: ClientInvoice, monthStart: Date, monthEnd: Date, monthLabel: string) => {
+  const openMonthlyInvoice = (invoice: ClientInvoice, monthStart: Date, monthEnd: Date) => {
     const monthBillingDate = format(monthEnd, "yyyy-MM-dd");
     const dispatchDate = asDateOrToday(invoice.dispatchDate);
-    const isFirstBillingMonth = isSameMonth(monthStart, dispatchDate);
-
-    // Billing start is the dispatch date itself for the first month, otherwise 1st of month
-    const billingStartDate = isFirstBillingMonth ? dispatchDate : startOfMonth(monthStart);
+    const billingStartDate = isBefore(monthStart, dispatchDate) ? dispatchDate : monthStart;
     const billingStartIso = format(billingStartDate, "yyyy-MM-dd");
-    const monthlyPeriodStartExclusive = isFirstBillingMonth
-      ? invoice.dispatchDate
-      : format(addDays(startOfMonth(monthStart), -1), "yyyy-MM-dd");
-    const monthUnits = calculateMonthlyBillingUnits(monthlyPeriodStartExclusive, monthEnd);
-
-    // Day-accurate: count days from dispatch date to end of month (dispatch day = day 0, next day = day 1)
-    const monthDays = differenceInCalendarDays(monthEnd, billingStartDate);
-    const monthWeeks = billableDaysToWeeks(monthDays);
-    const monthWeeksLabel = formatWeeksDaysLabel(monthDays);
+    const monthUnits = 1;
     const monthUnitsLabel = formatMonthlyUnitsLabel(monthUnits);
 
-    // For multi-dispatch batches, recalculate each batch for this month window
+    // Weekly-rate lines continue to use weeks; monthly-rate lines receive one full monthly charge.
+    const monthDays = Math.max(differenceInCalendarDays(monthEnd, billingStartDate), 0);
+    const monthWeeks = billableDaysToWeeks(monthDays);
+    const monthWeeksLabel = formatWeeksDaysLabel(monthDays);
+
     const monthlyBatches: DispatchBatch[] = invoice.dispatchBatches.map((batch) => {
       const batchDispatch = asDateOrToday(batch.dispatchDate);
-      // Only bill this batch if it was dispatched before or during this month
-      const batchInMonth = !isBefore(monthEnd, batchDispatch);
-      if (!batchInMonth) {
+      if (isBefore(monthEnd, batchDispatch)) {
         return {
           ...batch,
           hireDays: 0,
@@ -1559,51 +1541,43 @@ const Accounting = () => {
           batchReturnedReference: 0,
         };
       }
-      const batchBillingStart = isSameMonth(monthStart, batchDispatch) ? batchDispatch : startOfMonth(monthStart);
-      const batchStartExclusive = isSameMonth(monthStart, batchDispatch)
-        ? format(batchDispatch, "yyyy-MM-dd")
-        : format(addDays(startOfMonth(monthStart), -1), "yyyy-MM-dd");
-      const batchDays = differenceInCalendarDays(monthEnd, batchBillingStart);
+
+      const batchBillingStart = isBefore(monthStart, batchDispatch) ? batchDispatch : monthStart;
+      const batchDays = Math.max(differenceInCalendarDays(monthEnd, batchBillingStart), 0);
       const batchWeeks = billableDaysToWeeks(batchDays);
       const batchWeeksLabel = formatWeeksDaysLabel(batchDays);
-      const batchMonths = calculateMonthlyBillingUnits(batchStartExclusive, monthEnd);
-      const batchMonthsLabel = formatMonthlyUnitsLabel(batchMonths);
-      const monthStartIso = format(startOfMonth(monthStart), "yyyy-MM-dd");
+      const monthStartIso = format(monthStart, "yyyy-MM-dd");
       const lines = batch.lines
-        // Returned items only belong to the month in which (or before which) they stopped billing.
-        .filter((l) => {
-          if (!l.isReturned) return true;
-          const ret = l.returnDate ? asDateOrToday(l.returnDate) : null;
-          if (!ret) return true;
-          // Drop returns that ended in an earlier month — nothing to bill this month.
-          return format(ret, "yyyy-MM-dd") >= monthStartIso;
+        .filter((line) => {
+          if (!line.isReturned || !line.returnDate) return true;
+          const returnedAt = asDateOrToday(line.returnDate);
+          return line.billingFrequency === "monthly"
+            ? isBefore(monthStart, returnedAt)
+            : format(returnedAt, "yyyy-MM-dd") >= monthStartIso;
         })
-        .map((l) => {
-          if (!l.isReturned) {
-            return {
-              ...l,
-              weeks: batchWeeks,
-              weeksLabel: batchWeeksLabel,
-              monthlyUnits: batchMonths,
-              monthlyUnitsLabel: batchMonthsLabel,
-              lineTotal: l.quantity * (l.billingFrequency === "monthly" ? l.effectiveMonthlyRate * batchMonths : l.effectiveWeeklyRate * batchWeeks),
-            };
-          }
-          // Bill returned items from this month's start (or dispatch) up to their return date.
-          const ret = l.returnDate ? asDateOrToday(l.returnDate) : monthEnd;
-          const endDate = isBefore(monthEnd, ret) ? monthEnd : ret;
+        .map((line) => {
+          const returnedAt = line.isReturned && line.returnDate
+            ? asDateOrToday(line.returnDate)
+            : monthEnd;
+          const endDate = isBefore(monthEnd, returnedAt) ? monthEnd : returnedAt;
           const days = Math.max(differenceInCalendarDays(endDate, batchBillingStart), 0);
           const weeks = billableDaysToWeeks(days);
-          const months = calculateMonthlyBillingUnits(batchStartExclusive, endDate);
+          const months = 1;
+
           return {
-            ...l,
+            ...line,
             weeks,
             weeksLabel: formatWeeksDaysLabel(days),
             monthlyUnits: months,
             monthlyUnitsLabel: formatMonthlyUnitsLabel(months),
-            lineTotal: l.quantity * (l.billingFrequency === "monthly" ? l.effectiveMonthlyRate * months : l.effectiveWeeklyRate * weeks),
+            lineTotal: line.quantity * (
+              line.billingFrequency === "monthly"
+                ? line.effectiveMonthlyRate * months
+                : line.effectiveWeeklyRate * weeks
+            ),
           };
         });
+
       return {
         ...batch,
         dispatchDate: format(batchBillingStart, "yyyy-MM-dd"),
@@ -1611,14 +1585,43 @@ const Accounting = () => {
         hireWeeks: batchWeeks,
         hireWeeksLabel: batchWeeksLabel,
         lines,
-        batchHireTotal: lines.reduce((s, l) => s + l.lineTotal, 0),
-        batchReturnedReference: lines.filter((l) => l.isReturned).reduce((s, l) => s + l.lineTotal, 0),
+        batchHireTotal: lines.reduce((sum, line) => sum + line.lineTotal, 0),
+        batchReturnedReference: lines.filter((line) => line.isReturned).reduce((sum, line) => sum + line.lineTotal, 0),
       };
     });
 
+    const legacyLines = invoice.hireBreakdown
+      .filter((line) => {
+        if (!line.isReturned || !line.returnDate) return true;
+        const returnedAt = asDateOrToday(line.returnDate);
+        return line.billingFrequency === "monthly"
+          ? isBefore(monthStart, returnedAt)
+          : format(returnedAt, "yyyy-MM-dd") >= format(monthStart, "yyyy-MM-dd");
+      })
+      .map((line) => {
+        const returnedAt = line.isReturned && line.returnDate
+          ? asDateOrToday(line.returnDate)
+          : monthEnd;
+        const endDate = isBefore(monthEnd, returnedAt) ? monthEnd : returnedAt;
+        const days = Math.max(differenceInCalendarDays(endDate, billingStartDate), 0);
+        const weeks = billableDaysToWeeks(days);
+        return {
+          ...line,
+          weeks,
+          weeksLabel: formatWeeksDaysLabel(days),
+          monthlyUnits: monthUnits,
+          monthlyUnitsLabel: monthUnitsLabel,
+          lineTotal: line.quantity * (
+            line.billingFrequency === "monthly"
+              ? line.effectiveMonthlyRate * monthUnits
+              : line.effectiveWeeklyRate * weeks
+          ),
+        };
+      });
+
     const monthlyHireTotal = monthlyBatches.length > 0
-      ? monthlyBatches.reduce((s, b) => s + b.batchHireTotal, 0)
-      : invoice.hireBreakdown.reduce((s, l) => s + l.quantity * (l.billingFrequency === "monthly" ? l.effectiveMonthlyRate * monthUnits : l.effectiveWeeklyRate * monthWeeks), 0);
+      ? monthlyBatches.reduce((sum, batch) => sum + batch.batchHireTotal, 0)
+      : legacyLines.reduce((sum, line) => sum + line.lineTotal, 0);
 
     const monthInvoice: ClientInvoice = {
       ...invoice,
@@ -1626,17 +1629,9 @@ const Accounting = () => {
       hireDays: monthDays,
       hireWeeks: monthWeeks,
       hireWeeksLabel: monthWeeksLabel,
-      // No date suffix on invoice number
       invoiceNumber: invoice.invoiceNumber,
       dispatchBatches: monthlyBatches,
-      hireBreakdown: invoice.hireBreakdown.map((l) => ({
-        ...l,
-        weeks: monthWeeks,
-        weeksLabel: monthWeeksLabel,
-        monthlyUnits: monthUnits,
-        monthlyUnitsLabel: monthUnitsLabel,
-        lineTotal: l.quantity * (l.billingFrequency === "monthly" ? l.effectiveMonthlyRate * monthUnits : l.effectiveWeeklyRate * monthWeeks),
-      })),
+      hireBreakdown: legacyLines,
       hireTotal: monthlyHireTotal,
       grandTotal: monthlyHireTotal + invoice.policyTotal,
     };
@@ -1672,7 +1667,7 @@ const Accounting = () => {
         const monthIdx = Number(action.replace("monthly:", ""));
         const months = generateMonthlyInvoices(inv);
         const m = months[monthIdx];
-        if (m) openMonthlyInvoice(inv, m.startDate, m.endDate, m.label);
+        if (m) openMonthlyInvoice(inv, m.startDate, m.endDate);
       }
     }, 0);
   };
