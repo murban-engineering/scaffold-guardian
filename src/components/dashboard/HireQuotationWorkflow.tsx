@@ -185,6 +185,7 @@ const resolveEquipmentRateSelection = (
   if (billingFrequency === "monthly" && options) {
     const match = (["minimum", "target"] as const).find((tier) => options[tier].monthly === monthlyRate);
     if (match) return `${match}_monthly`;
+    return "custom";
   }
   const weeklyTier = getEquipmentRateTierForWeeklyRate(partNumber, weeklyRate);
   return weeklyTier === "custom" ? "custom" : `${weeklyTier}_weekly`;
@@ -325,6 +326,29 @@ const clampEquipmentHireDiscount = (
 
   const maxDiscount = Math.floor(Math.max(0, ((monthlyRate - minimumMonthlyRate) / monthlyRate) * 100) + Number.EPSILON);
   return Math.min(wholePercentDiscount, maxDiscount);
+};
+
+const getEquipmentMonthlyPriceBounds = (item: Pick<EquipmentItem, "itemCode">) => {
+  const options = getEquipmentRateOptions(item.itemCode);
+  if (!options || options.minimum.monthly === null || options.target.monthly === null) return undefined;
+  return { minimum: options.minimum.monthly, maximum: options.target.monthly };
+};
+
+const clampEquipmentMonthlyHirePrice = (
+  item: Pick<EquipmentItem, "itemCode" | "monthlyRate">,
+  value: string | number,
+  fallbackValue: string | number = item.monthlyRate
+) => {
+  const bounds = getEquipmentMonthlyPriceBounds(item);
+  const parsed = typeof value === "number" ? value : Number(value);
+  const fallback = typeof fallbackValue === "number" ? fallbackValue : Number(fallbackValue);
+  const candidate = Number.isFinite(parsed)
+    ? parsed
+    : Number.isFinite(fallback)
+      ? fallback
+      : bounds?.minimum ?? 0;
+  if (!bounds) return Math.max(candidate, 0);
+  return Math.min(Math.max(candidate, bounds.minimum), bounds.maximum);
 };
 
 const deriveDraftIdFromClient = (quotation?: HireQuotation | null) => {
@@ -942,6 +966,7 @@ const HireQuotationWorkflow = ({
   }, [initialQuotation, initialStep, isTestQuotation, profile?.full_name, scaffolds]);
 
   const [equipmentItems, setEquipmentItems] = useState<EquipmentItem[]>([]);
+  const [monthlyPriceDrafts, setMonthlyPriceDrafts] = useState<Record<string, string>>({});
   const [equipmentBillingFrequency, setEquipmentBillingFrequency] = useState<"weekly" | "monthly">("weekly");
 
   useEffect(() => {
@@ -1460,7 +1485,8 @@ const HireQuotationWorkflow = ({
     const qty = parseNumber(item.qtyDelivered);
     const rate = parseNumber(item.monthlyRate);
     const discountRate = clampEquipmentHireDiscount(item, item.hireDiscount) / 100;
-    return total + qty * Math.max(rate * (1 - discountRate), 0);
+    const hireRate = clampEquipmentMonthlyHirePrice(item, Math.max(rate * (1 - discountRate), 0), rate);
+    return total + qty * hireRate;
   }, 0), [equipmentItems]);
 
   const monthlyRatesAvailable = useMemo(
@@ -4076,7 +4102,7 @@ const HireQuotationWorkflow = ({
                     <th className="px-3 py-2 text-right font-medium">Qty</th>
                     <th className="px-3 py-2 text-right font-medium">Mass/Item</th>
                     <th className="px-3 py-2 text-right font-medium">Selected {equipmentBillingFrequency === "monthly" ? "Monthly" : "Weekly"} Rate</th>
-                    <th className="px-3 py-2 text-right font-medium">Discount (%)</th>
+                    <th className="px-3 py-2 text-right font-medium">{equipmentBillingFrequency === "monthly" ? "Monthly Price (Ksh)" : "Discount (%)"}</th>
                     <th className="px-3 py-2 text-right font-medium">Hire</th>
                     <th className="px-3 py-2 text-right font-medium">{equipmentBillingFrequency === "monthly" ? "Monthly Total" : "Weekly Total"}</th>
                     <th className="px-3 py-2 text-center font-medium">Actions</th>
@@ -4099,8 +4125,13 @@ const HireQuotationWorkflow = ({
                       const rateOptions = getEquipmentRateOptions(item.itemCode);
                       const selectedRateTier = resolveEquipmentRateSelection(item.itemCode, item.billingFrequency, item.rateTier, weeklyRate, monthlyRate);
                       const mass = parseNumber(item.massPerItem);
+                      const monthlyPriceBounds = getEquipmentMonthlyPriceBounds(item);
                       const discountRate = clampEquipmentHireDiscount(item, item.hireDiscount) / 100;
-                      const hireRate = Math.max(rate * (1 - discountRate), 0);
+                      const calculatedHireRate = Math.max(rate * (1 - discountRate), 0);
+                      const hireRate = isMonthly
+                        ? clampEquipmentMonthlyHirePrice(item, calculatedHireRate, rate)
+                        : calculatedHireRate;
+                      const monthlyPrice = clampEquipmentMonthlyHirePrice(item, hireRate, hireRate);
                       const periodTotal = qty * hireRate;
                       return (
                         <tr key={item.id} className="border-t border-border">
@@ -4181,24 +4212,64 @@ const HireQuotationWorkflow = ({
                             )}
                           </td>
                           <td className="px-3 py-2 text-right">
-                            <Input
-                              type="number"
-                              min="0"
-                              max={clampEquipmentHireDiscount(item, 100)}
-                              step="1"
-                              className="h-8 w-20 text-right"
-                              value={String(clampEquipmentHireDiscount(item, item.hireDiscount))}
-                              onChange={(e) => {
-                                const value = e.target.value;
-                                setEquipmentItems((prev) =>
-                                  prev.map((entry, entryIndex) =>
-                                    idx === 0 || entryIndex === idx
-                                      ? { ...entry, hireDiscount: String(clampEquipmentHireDiscount(entry, value)) }
+                            {isMonthly ? (
+                              <Input
+                                type="number"
+                                min={monthlyPriceBounds?.minimum ?? rate}
+                                max={monthlyPriceBounds?.maximum ?? rate}
+                                step="1"
+                                className="ml-auto h-8 w-28 text-right"
+                                value={monthlyPriceDrafts[item.id] ?? String(monthlyPrice)}
+                                onChange={(e) => {
+                                  const value = e.target.value;
+                                  setMonthlyPriceDrafts((prev) => ({ ...prev, [item.id]: value }));
+                                  const enteredPrice = Number(value);
+                                  if (!monthlyPriceBounds || value === "" || !Number.isFinite(enteredPrice) || enteredPrice < monthlyPriceBounds.minimum || enteredPrice > monthlyPriceBounds.maximum) return;
+                                  setEquipmentItems((prev) => prev.map((entry, entryIndex) =>
+                                    entryIndex === idx
+                                      ? { ...entry, monthlyRate: String(enteredPrice), billingFrequency: "monthly", rateTier: "custom", hireDiscount: "0" }
                                       : entry
-                                  )
-                                );
-                              }}
-                            />
+                                  ));
+                                }}
+                                onBlur={(e) => {
+                                  const nextPrice = clampEquipmentMonthlyHirePrice(item, e.currentTarget.value, monthlyPrice);
+                                  setEquipmentItems((prev) => prev.map((entry, entryIndex) =>
+                                    entryIndex === idx
+                                      ? { ...entry, monthlyRate: String(nextPrice), billingFrequency: "monthly", rateTier: "custom", hireDiscount: "0" }
+                                      : entry
+                                  ));
+                                  setMonthlyPriceDrafts((prev) => {
+                                    const next = { ...prev };
+                                    delete next[item.id];
+                                    return next;
+                                  });
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") e.currentTarget.blur();
+                                }}
+                                disabled={isEquipmentItemLocked(item) || !monthlyPriceBounds}
+                              />
+                            ) : (
+                              <Input
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="1"
+                                className="h-8 w-20 text-right"
+                                value={String(clampEquipmentHireDiscount(item, item.hireDiscount))}
+                                onChange={(e) => {
+                                  const value = e.target.value;
+                                  setEquipmentItems((prev) =>
+                                    prev.map((entry, entryIndex) =>
+                                      idx === 0 || entryIndex === idx
+                                        ? { ...entry, hireDiscount: String(clampEquipmentHireDiscount(entry, value)) }
+                                        : entry
+                                    )
+                                  );
+                                }}
+                                disabled={isEquipmentItemLocked(item)}
+                              />
+                            )}
                           </td>
                           <td className="px-3 py-2 text-right font-medium">{formatCurrency(hireRate)} / {isMonthly ? "month" : "week"}</td>
                           <td className="px-3 py-2 text-right font-medium">{formatCurrency(periodTotal)}</td>
@@ -4296,7 +4367,7 @@ const HireQuotationWorkflow = ({
                         <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Qty</th>
                         <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Mass/Item</th>
                         <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Selected {equipmentBillingFrequency === "monthly" ? "Monthly" : "Weekly"} Rate</th>
-                        <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Discount %</th>
+                        <th className="px-4 py-2 text-right font-semibold text-muted-foreground">{equipmentBillingFrequency === "monthly" ? "Monthly Price (Ksh)" : "Discount %"}</th>
                         <th className="px-4 py-2 text-right font-semibold text-muted-foreground">Hire / {equipmentBillingFrequency === "monthly" ? "Month" : "Week"}</th>
                       </tr>
                     </thead>
@@ -4306,7 +4377,11 @@ const HireQuotationWorkflow = ({
                         const isMonthly = item.billingFrequency === "monthly";
                         const rate = isMonthly ? parseNumber(item.monthlyRate) : parseNumber(item.weeklyRate);
                         const discount = clampEquipmentHireDiscount(item, item.hireDiscount);
-                        const effectiveRate = Math.max(rate * (1 - discount / 100), 0);
+                        const calculatedRate = Math.max(rate * (1 - discount / 100), 0);
+                        const effectiveRate = isMonthly
+                          ? clampEquipmentMonthlyHirePrice(item, calculatedRate, rate)
+                          : calculatedRate;
+                        const monthlyPrice = clampEquipmentMonthlyHirePrice(item, effectiveRate, effectiveRate);
                         const hirePerPeriod = qty * effectiveRate;
                         return (
                           <tr key={item.id} className="border-t border-border hover:bg-muted/20">
@@ -4315,7 +4390,7 @@ const HireQuotationWorkflow = ({
                             <td className="px-4 py-2 text-right">{qty}</td>
                             <td className="px-4 py-2 text-right">{parseNumber(item.massPerItem) > 0 ? `${parseNumber(item.massPerItem).toFixed(2)} kg` : "-"}</td>
                             <td className="px-4 py-2 text-right">{formatCurrency(rate)} / {isMonthly ? "month" : "week"}</td>
-                            <td className="px-4 py-2 text-right">{discount > 0 ? `${discount}%` : "-"}</td>
+                            <td className="px-4 py-2 text-right">{isMonthly ? formatCurrency(monthlyPrice) : discount > 0 ? `${discount}%` : "-"}</td>
                             <td className="px-4 py-2 text-right font-medium">{formatCurrency(hirePerPeriod)}</td>
                           </tr>
                         );
