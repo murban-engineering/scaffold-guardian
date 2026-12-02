@@ -1287,7 +1287,6 @@ export const generateHireQuotationReportPDF = (data: HireQuotationReportData) =>
           <th class="text-right">Qty</th>
           <th class="text-right">Mass</th>
           <th class="text-right">${isMonthly ? "Selected Monthly Rate (KES)" : "Rate"}</th>
-          ${isMonthly ? '<th class="text-right">Discount</th>' : ""}
           <th class="text-right">${isMonthly ? "Net Hire / Month (KES)" : "Hire/Week"}</th>
         </tr>
       </thead>
@@ -1304,7 +1303,6 @@ export const generateHireQuotationReportPDF = (data: HireQuotationReportData) =>
             <td class="text-right">${item.quantity}</td>
             <td class="text-right">${massValue}</td>
             <td class="text-right">${Number(isMonthly ? selectedRate : discountedRate).toFixed(2)}</td>
-            ${isMonthly ? `<td class="text-right">${Number(item.discountRate).toFixed(2)}%</td>` : ""}
             <td class="text-right">${Number(discountedTotal).toFixed(2)}</td>
           </tr>`;
         }).join("")}
@@ -1312,7 +1310,7 @@ export const generateHireQuotationReportPDF = (data: HireQuotationReportData) =>
           <td colspan="2" style="font-weight:800;"></td>
           <td class="text-right" style="font-weight:800;">Mass (Ton)</td>
           <td class="text-right" style="font-weight:800;">${(totalMass / 1000).toFixed(3)}</td>
-          <td colspan="${isMonthly ? 3 : 2}" class="text-right" style="font-weight:800;"></td>
+          <td colspan="2" class="text-right" style="font-weight:800;"></td>
         </tr>
       </tbody>
     </table>
