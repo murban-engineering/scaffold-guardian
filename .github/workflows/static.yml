@@ -3,7 +3,7 @@ name: Deploy static content to Pages
 on:
   push:
     # Support repos that still use `master` as the default branch.
-    branches: ["main", "master"]
+    branches: ["main", "master", "equipment"]
   workflow_dispatch:
 
 permissions:
