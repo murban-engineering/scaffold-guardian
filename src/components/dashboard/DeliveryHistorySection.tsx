@@ -22,6 +22,9 @@ export interface DeliveryRecord {
     balanceAfter: number;
     massPerItem: number;
     weeklyRate?: number;
+    monthlyRate?: number;
+    billingFrequency?: "weekly" | "monthly";
+    rateTier?: string;
     hireDiscount?: number;
     totalMass: number;
   }[];

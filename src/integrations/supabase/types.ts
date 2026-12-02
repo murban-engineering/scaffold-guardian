@@ -26,6 +26,7 @@ export type Database = {
           type: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -77,6 +78,7 @@ export type Database = {
           site_suffix: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -166,6 +168,7 @@ export type Database = {
           tube_clamp_discount: number | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           account_number?: string | null
           basket_discount?: number | null
@@ -267,6 +270,7 @@ export type Database = {
           status: Database["public"]["Enums"]["inspection_status"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           checklist?: Json | null
           created_at?: string
@@ -319,6 +323,7 @@ export type Database = {
           scaffold_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           assigned_to?: string | null
           created_at?: string
@@ -366,6 +371,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -411,6 +417,7 @@ export type Database = {
           weekly_rate: number
           weekly_total: number | null
         }
+        ComputedFields: never
         Insert: {
           balance_quantity?: number | null
           billing_frequency?: string | null
@@ -428,10 +435,10 @@ export type Database = {
           return_balance_quantity?: number | null
           returned_quantity?: number | null
           scaffold_id?: string | null
-          total_mass?: number | null
+          total_mass?: never
           updated_at?: string
           weekly_rate?: number
-          weekly_total?: number | null
+          weekly_total?: never
         }
         Update: {
           balance_quantity?: number | null
@@ -450,10 +457,10 @@ export type Database = {
           return_balance_quantity?: number | null
           returned_quantity?: number | null
           scaffold_id?: string | null
-          total_mass?: number | null
+          total_mass?: never
           updated_at?: string
           weekly_rate?: number
-          weekly_total?: number | null
+          weekly_total?: never
         }
         Relationships: [
           {
@@ -495,6 +502,7 @@ export type Database = {
           updated_at: string
           weekly_rate: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -563,6 +571,7 @@ export type Database = {
           supervisor_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           created_at?: string
@@ -598,6 +607,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -634,12 +644,18 @@ export type Database = {
         Args: { p_new_quantity: number; p_scaffold_id: string }
         Returns: undefined
       }
-      can_manage_manual_inventory: { Args: never; Returns: boolean }
+      can_manage_manual_inventory: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       deduct_inventory_from_entry_page: {
         Args: { p_quantity: number; p_scaffold_id: string }
         Returns: undefined
       }
-      generate_next_client_id: { Args: never; Returns: string }
+      generate_next_client_id: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       has_elevated_role: { Args: { _user_id: string }; Returns: boolean }
       has_role: {
         Args: {

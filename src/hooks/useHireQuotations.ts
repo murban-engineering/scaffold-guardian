@@ -19,6 +19,9 @@ export interface QuotationLineItem {
   hire_discount: number | null;
   mass_per_item: number | null;
   weekly_rate: number;
+  monthly_rate: number | null;
+  billing_frequency: string | null;
+  rate_tier: string | null;
   total_mass: number | null;
   weekly_total: number | null;
   created_at: string;
@@ -114,6 +117,9 @@ export interface CreateLineItemInput {
   hire_discount?: number;
   mass_per_item?: number;
   weekly_rate: number;
+  monthly_rate?: number | null;
+  billing_frequency?: string | null;
+  rate_tier?: string | null;
 }
 
 export const useHireQuotations = () => {

@@ -4,6 +4,12 @@
  * Inventory part numbers may be stored as either BOMI or OTNO codes.
  */
 export type EquipmentRateTier = "minimum" | "target" | "premium";
+export type EquipmentRateSelection =
+  | "minimum_weekly"
+  | "target_weekly"
+  | "premium_weekly"
+  | "minimum_monthly"
+  | "target_monthly";
 
 export interface EquipmentRateOptions {
   minimum: { weekly: number; monthly: number };

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { differenceInCalendarDays, format, endOfMonth, addMonths, startOfMonth, isBefore, isSameMonth } from "date-fns";
+import { differenceInCalendarDays, format, addDays, addMonths, isBefore } from "date-fns";
 import Sidebar from "@/components/layout/Sidebar";
 import Header from "@/components/layout/Header";
 import { useHireQuotations } from "@/hooks/useHireQuotations";
@@ -86,6 +86,20 @@ const calculateBillableDays = (dispatchDateValue: string, billingDate: Date) => 
 
 /** Fractional weeks (days / 7) used for billing calculations. */
 const billableDaysToWeeks = (days: number) => days / 7;
+
+/** Each started monthly hire period is billed at the full monthly rate. */
+const calculateFullMonthlyPeriods = (startValue: string | Date, endValue: string | Date) => {
+  const start = startValue instanceof Date ? startValue : asDateOrToday(startValue);
+  const end = endValue instanceof Date ? endValue : asDateOrToday(endValue);
+  if (isBefore(end, start)) return 0;
+
+  let periods = 1;
+  while (isBefore(addMonths(start, periods), end)) periods += 1;
+  return periods;
+};
+
+const formatMonthlyUnitsLabel = (units: number) =>
+  `${units} month${units === 1 ? "" : "s"}`;
 
 /** Human-readable label: "2 weeks 4 days", "1 week", "3 days", etc. */
 const formatWeeksDaysLabel = (days: number) => {
@@ -188,6 +202,11 @@ type HireLineBreakdown = {
   weeklyRate: number;
   discountRate: number;
   effectiveWeeklyRate: number;
+  billingFrequency: "weekly" | "monthly";
+  monthlyRate: number;
+  effectiveMonthlyRate: number;
+  monthlyUnits: number;
+  monthlyUnitsLabel: string;
   /** Fractional weeks (days / 7) used for amount calculation */
   weeks: number;
   /** Display label e.g. "2 weeks 4 days" */
@@ -303,10 +322,10 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
               <td>${escapeHtml(l.partNumber)}</td>
               <td>${escapeHtml(l.item)}</td>
               <td class="r">${l.quantity}</td>
-              <td class="r">${escapeHtml(l.weeksLabel)}</td>
-              <td class="r">${currency.format(l.weeklyRate)}</td>
+              <td class="r">${escapeHtml(l.billingFrequency === "monthly" ? l.monthlyUnitsLabel : l.weeksLabel)}</td>
+              <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.monthlyRate : l.weeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
               <td class="r">${l.discountRate}%</td>
-              <td class="r">${currency.format(l.effectiveWeeklyRate)}</td>
+              <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.effectiveMonthlyRate : l.effectiveWeeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
               <td class="r">${currency.format(l.lineTotal)}</td>
             </tr>`).join("")
           : `<tr><td colspan="8" class="c">No items still on site for this batch.</td></tr>`;
@@ -319,7 +338,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
               </div>
               <table style="page-break-inside:avoid;break-inside:avoid;">
                 <thead><tr>
-                  <th>Part No</th><th>Description</th><th class="r">Qty Returned</th><th class="r">Return Date</th><th class="r">Period</th><th class="r">Selected Weekly Rate (KES)</th><th class="r">Discount</th><th class="r">Net Weekly Rate (KES)</th><th class="r">Amount (KES)</th>
+                  <th>Part No</th><th>Description</th><th class="r">Qty Returned</th><th class="r">Return Date</th><th class="r">Period</th><th class="r">Selected Rate (KES)</th><th class="r">Discount</th><th class="r">Net Rate (KES)</th><th class="r">Amount (KES)</th>
                 </tr></thead>
                 <tbody>
                   ${returnedLines.map(l => `
@@ -328,10 +347,10 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
                       <td>${escapeHtml(l.item)}</td>
                       <td class="r">${l.quantity}</td>
                       <td class="r">${escapeHtml(l.returnDate ? formatReportDate(l.returnDate) : "-")}</td>
-                      <td class="r">${escapeHtml(l.weeksLabel)}</td>
-                      <td class="r">${currency.format(l.weeklyRate)}</td>
+                      <td class="r">${escapeHtml(l.billingFrequency === "monthly" ? l.monthlyUnitsLabel : l.weeksLabel)}</td>
+                      <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.monthlyRate : l.weeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
                       <td class="r">${l.discountRate}%</td>
-                      <td class="r">${currency.format(l.effectiveWeeklyRate)}</td>
+                      <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.effectiveMonthlyRate : l.effectiveWeeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
                       <td class="r">${currency.format(l.lineTotal)}</td>
                     </tr>`).join("")}
                 </tbody>
@@ -360,7 +379,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
             </div>
             <table style="page-break-inside:avoid;break-inside:avoid;">
               <thead><tr>
-                <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th><th class="r">Selected Weekly Rate (KES)</th><th class="r">Discount</th><th class="r">Net Weekly Rate (KES)</th><th class="r">Amount (KES)</th>
+                <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th><th class="r">Selected Rate (KES)</th><th class="r">Discount</th><th class="r">Net Rate (KES)</th><th class="r">Amount (KES)</th>
               </tr></thead>
               <tbody>${batchRows}</tbody>
               <tfoot>
@@ -378,13 +397,13 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
           </div>`;
       }).join("") +
       `<div style="margin-top:4px;padding:4px 8px;background:#f3f4f6;border:1px solid #ddd;border-radius:4px;display:flex;justify-content:space-between;font-size:9px;font-weight:800;">
-        <span>Total Weekly Hire Charges (All Batches)</span>
+        <span>Total Hire Charges (All Batches)</span>
         <span>${currency.format(invoice.hireTotal)}</span>
       </div>`
     : (invoice.hireBreakdown.length > 0
         ? `<table>
             <thead><tr>
-              <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Weeks</th><th class="r">Selected Weekly Rate (KES)</th><th class="r">Discount</th><th class="r">Net Weekly Rate (KES)</th><th class="r">Amount (KES)</th>
+              <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th><th class="r">Selected Rate (KES)</th><th class="r">Discount</th><th class="r">Net Rate (KES)</th><th class="r">Amount (KES)</th>
             </tr></thead>
             <tbody>
               ${invoice.hireBreakdown.map(l => `
@@ -392,10 +411,10 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
                   <td>${escapeHtml(l.partNumber)}</td>
                   <td>${escapeHtml(l.item)}</td>
                   <td class="r">${l.quantity}</td>
-                  <td class="r">${escapeHtml(l.weeksLabel)}</td>
-                  <td class="r">${currency.format(l.weeklyRate)}</td>
+                  <td class="r">${escapeHtml(l.billingFrequency === "monthly" ? l.monthlyUnitsLabel : l.weeksLabel)}</td>
+                  <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.monthlyRate : l.weeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
                   <td class="r">${l.discountRate}%</td>
-                  <td class="r">${currency.format(l.effectiveWeeklyRate)}</td>
+                  <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.effectiveMonthlyRate : l.effectiveWeeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
                   <td class="r">${currency.format(l.lineTotal)}</td>
                 </tr>`).join("")}
             </tbody>
@@ -1148,19 +1167,26 @@ const Accounting = () => {
       }
 
       // ── Build weekly rate lookup from line items by part number ──────────────
-      type LineItemMeta = { weeklyRate: number; discountRate: number; effectiveWeeklyRate: number; partNumber: string; description: string };
+      type LineItemMeta = { weeklyRate: number; monthlyRate: number; billingFrequency: "weekly" | "monthly"; rateTier: string | null; discountRate: number; effectiveWeeklyRate: number; effectiveMonthlyRate: number; partNumber: string; description: string };
       const lineItemMetaByPart = new Map<string, LineItemMeta>();
       for (const li of lineItems) {
         if (!li.part_number) continue;
         const weeklyRate = li.weekly_rate && li.weekly_rate > 0
           ? li.weekly_rate
           : getEquipmentTargetWeeklyRate(li.part_number) ?? 0;
+        const billingFrequency = li.billing_frequency === "monthly" && (li.monthly_rate ?? 0) > 0 ? "monthly" : "weekly";
+        const monthlyRate = billingFrequency === "monthly" ? li.monthly_rate ?? 0 : 0;
         const discountRate = Math.min(Math.max(li.hire_discount ?? 0, 0), 100);
         const effectiveWeeklyRate = Math.max(weeklyRate * (1 - discountRate / 100), 0);
+        const effectiveMonthlyRate = Math.max(monthlyRate * (1 - discountRate / 100), 0);
         lineItemMetaByPart.set(li.part_number, {
           weeklyRate,
+          monthlyRate,
+          billingFrequency,
+          rateTier: li.rate_tier ?? null,
           discountRate,
           effectiveWeeklyRate,
+          effectiveMonthlyRate,
           partNumber: li.part_number,
           description: li.description || li.part_number || "Unnamed",
         });
@@ -1182,8 +1208,12 @@ const Accounting = () => {
         const weeklyRate = s.weekly_rate ?? 0;
         scaffoldMetaByNormalised.set(key, {
           weeklyRate,
+          monthlyRate: 0,
+          billingFrequency: "weekly",
+          rateTier: null,
           discountRate: 0,
           effectiveWeeklyRate: weeklyRate,
+          effectiveMonthlyRate: 0,
           partNumber: s.part_number,
           description: s.description || s.part_number,
         });
@@ -1208,6 +1238,9 @@ const Accounting = () => {
           description?: string;
           quantityDelivered?: number;
           weeklyRate?: number;
+          monthlyRate?: number;
+          billingFrequency?: "weekly" | "monthly";
+          rateTier?: string;
           hireDiscount?: number;
         }[];
       };
@@ -1261,9 +1294,15 @@ const Accounting = () => {
           const meta = selectedMeta ?? resolveMeta(partNo);
           // Current Equipment selection is authoritative; the dispatch snapshot supports older quotes.
           const weeklyRate = selectedMeta?.weeklyRate ?? item.weeklyRate ?? meta?.weeklyRate ?? 0;
+          const billingFrequency = selectedMeta?.billingFrequency ?? item.billingFrequency ?? meta?.billingFrequency ?? "weekly";
+          const monthlyRate = selectedMeta?.monthlyRate || item.monthlyRate || meta?.monthlyRate || 0;
           const discountRate = selectedMeta?.discountRate ?? item.hireDiscount ?? meta?.discountRate ?? 0;
           const effectiveWeeklyRate = Math.max(
             weeklyRate * (1 - Math.min(Math.max(discountRate, 0), 100) / 100),
+            0
+          );
+          const effectiveMonthlyRate = Math.max(
+            monthlyRate * (1 - Math.min(Math.max(discountRate, 0), 100) / 100),
             0
           );
           let qty = item.quantityDelivered ?? 0;
@@ -1279,12 +1318,18 @@ const Accounting = () => {
             const retDays = Math.min(calculateBillableDays(batchDispatchDate, asDateOrToday(returnDateForBilling)), batchDays);
             const retWeeks = billableDaysToWeeks(retDays);
             const retLabel = formatWeeksDaysLabel(retDays);
-            const retTotal = applied * effectiveWeeklyRate * retWeeks;
+            const retMonths = calculateFullMonthlyPeriods(batchDispatchDate, returnDateForBilling);
+            const retTotal = applied * (billingFrequency === "monthly" ? effectiveMonthlyRate * retMonths : effectiveWeeklyRate * retWeeks);
             lines.push({
               partNumber: partNo,
               item: description,
               quantity: applied,
               weeklyRate,
+              billingFrequency,
+              monthlyRate,
+              effectiveMonthlyRate,
+              monthlyUnits: retMonths,
+              monthlyUnitsLabel: formatMonthlyUnitsLabel(retMonths),
               discountRate,
               effectiveWeeklyRate,
               weeks: retWeeks,
@@ -1301,12 +1346,18 @@ const Accounting = () => {
 
           // Remaining qty still on hire — bill through current billing date
           if (qty > 0) {
-            const lineTotal = qty * effectiveWeeklyRate * batchWeeks;
+            const batchMonths = calculateFullMonthlyPeriods(batchDispatchDate, bd);
+            const lineTotal = qty * (billingFrequency === "monthly" ? effectiveMonthlyRate * batchMonths : effectiveWeeklyRate * batchWeeks);
             lines.push({
               partNumber: partNo,
               item: description,
               quantity: qty,
               weeklyRate,
+              billingFrequency,
+              monthlyRate,
+              effectiveMonthlyRate,
+              monthlyUnits: batchMonths,
+              monthlyUnitsLabel: formatMonthlyUnitsLabel(batchMonths),
               discountRate,
               effectiveWeeklyRate,
               weeks: batchWeeks,
@@ -1355,14 +1406,23 @@ const Accounting = () => {
         const weeklyRate = li.weekly_rate && li.weekly_rate > 0
           ? li.weekly_rate
           : getEquipmentTargetWeeklyRate(li.part_number) ?? 0;
+        const billingFrequency = li.billing_frequency === "monthly" && (li.monthly_rate ?? 0) > 0 ? "monthly" : "weekly";
+        const monthlyRate = billingFrequency === "monthly" ? li.monthly_rate ?? 0 : 0;
         const discountRate = Math.min(Math.max(li.hire_discount ?? 0, 0), 100);
         const effectiveWeeklyRate = Math.max(weeklyRate * (1 - discountRate / 100), 0);
-        const lineTotal = qty * effectiveWeeklyRate * hireWeeks;
+        const effectiveMonthlyRate = Math.max(monthlyRate * (1 - discountRate / 100), 0);
+        const monthlyUnits = calculateFullMonthlyPeriods(dispatchDate, bd);
+        const lineTotal = qty * (billingFrequency === "monthly" ? effectiveMonthlyRate * monthlyUnits : effectiveWeeklyRate * hireWeeks);
         return {
           partNumber: li.part_number || "-",
           item: li.description || li.part_number || "Unnamed",
           quantity: qty,
           weeklyRate,
+          billingFrequency,
+          monthlyRate,
+          effectiveMonthlyRate,
+          monthlyUnits,
+          monthlyUnitsLabel: formatMonthlyUnitsLabel(monthlyUnits),
           discountRate,
           effectiveWeeklyRate,
           weeks: hireWeeks,
@@ -1438,41 +1498,39 @@ const Accounting = () => {
     [filteredInvoices]
   );
 
-  // Generate monthly invoices from dispatch date to billing date
+  // Generate one monthly invoice for each started hire month.
   const generateMonthlyInvoices = (invoice: ClientInvoice) => {
     const dispatchDate = asDateOrToday(invoice.dispatchDate);
     const bd = asDateOrToday(billingDate);
-    const months: { label: string; startDate: Date; endDate: Date }[] = [];
-    let current = startOfMonth(dispatchDate);
-    while (isBefore(current, bd) || format(current, "yyyy-MM") === format(bd, "yyyy-MM")) {
-      const monthEnd = endOfMonth(current);
-      // Always use the full end of month as the billing date for monthly invoices
-      months.push({ label: format(current, "MMMM yyyy"), startDate: startOfMonth(current), endDate: monthEnd });
-      current = addMonths(current, 1);
-    }
-    return months;
+    const periodCount = calculateFullMonthlyPeriods(dispatchDate, bd);
+
+    return Array.from({ length: periodCount }, (_, index) => {
+      const startDate = addMonths(dispatchDate, index);
+      const endDate = addDays(addMonths(dispatchDate, index + 1), -1);
+      return {
+        label: `${format(startDate, "d MMM yyyy")} – ${format(endDate, "d MMM yyyy")}`,
+        startDate,
+        endDate,
+      };
+    });
   };
 
-  const openMonthlyInvoice = (invoice: ClientInvoice, monthStart: Date, monthEnd: Date, monthLabel: string) => {
+  const openMonthlyInvoice = (invoice: ClientInvoice, monthStart: Date, monthEnd: Date) => {
     const monthBillingDate = format(monthEnd, "yyyy-MM-dd");
     const dispatchDate = asDateOrToday(invoice.dispatchDate);
-    const isFirstBillingMonth = isSameMonth(monthStart, dispatchDate);
-
-    // Billing start is the dispatch date itself for the first month, otherwise 1st of month
-    const billingStartDate = isFirstBillingMonth ? dispatchDate : startOfMonth(monthStart);
+    const billingStartDate = isBefore(monthStart, dispatchDate) ? dispatchDate : monthStart;
     const billingStartIso = format(billingStartDate, "yyyy-MM-dd");
+    const monthUnits = 1;
+    const monthUnitsLabel = formatMonthlyUnitsLabel(monthUnits);
 
-    // Day-accurate: count days from dispatch date to end of month (dispatch day = day 0, next day = day 1)
-    const monthDays = differenceInCalendarDays(monthEnd, billingStartDate);
+    // Weekly-rate lines continue to use weeks; monthly-rate lines receive one full monthly charge.
+    const monthDays = Math.max(differenceInCalendarDays(monthEnd, billingStartDate), 0);
     const monthWeeks = billableDaysToWeeks(monthDays);
     const monthWeeksLabel = formatWeeksDaysLabel(monthDays);
 
-    // For multi-dispatch batches, recalculate each batch for this month window
     const monthlyBatches: DispatchBatch[] = invoice.dispatchBatches.map((batch) => {
       const batchDispatch = asDateOrToday(batch.dispatchDate);
-      // Only bill this batch if it was dispatched before or during this month
-      const batchInMonth = !isBefore(monthEnd, batchDispatch);
-      if (!batchInMonth) {
+      if (isBefore(monthEnd, batchDispatch)) {
         return {
           ...batch,
           hireDays: 0,
@@ -1483,41 +1541,43 @@ const Accounting = () => {
           batchReturnedReference: 0,
         };
       }
-      const batchBillingStart = isSameMonth(monthStart, batchDispatch) ? batchDispatch : startOfMonth(monthStart);
-      const batchDays = differenceInCalendarDays(monthEnd, batchBillingStart);
+
+      const batchBillingStart = isBefore(monthStart, batchDispatch) ? batchDispatch : monthStart;
+      const batchDays = Math.max(differenceInCalendarDays(monthEnd, batchBillingStart), 0);
       const batchWeeks = billableDaysToWeeks(batchDays);
       const batchWeeksLabel = formatWeeksDaysLabel(batchDays);
-      const monthStartIso = format(startOfMonth(monthStart), "yyyy-MM-dd");
+      const monthStartIso = format(monthStart, "yyyy-MM-dd");
       const lines = batch.lines
-        // Returned items only belong to the month in which (or before which) they stopped billing.
-        .filter((l) => {
-          if (!l.isReturned) return true;
-          const ret = l.returnDate ? asDateOrToday(l.returnDate) : null;
-          if (!ret) return true;
-          // Drop returns that ended in an earlier month — nothing to bill this month.
-          return format(ret, "yyyy-MM-dd") >= monthStartIso;
+        .filter((line) => {
+          if (!line.isReturned || !line.returnDate) return true;
+          const returnedAt = asDateOrToday(line.returnDate);
+          return line.billingFrequency === "monthly"
+            ? isBefore(monthStart, returnedAt)
+            : format(returnedAt, "yyyy-MM-dd") >= monthStartIso;
         })
-        .map((l) => {
-          if (!l.isReturned) {
-            return {
-              ...l,
-              weeks: batchWeeks,
-              weeksLabel: batchWeeksLabel,
-              lineTotal: l.quantity * l.effectiveWeeklyRate * batchWeeks,
-            };
-          }
-          // Bill returned items from this month's start (or dispatch) up to their return date.
-          const ret = l.returnDate ? asDateOrToday(l.returnDate) : monthEnd;
-          const endDate = isBefore(monthEnd, ret) ? monthEnd : ret;
+        .map((line) => {
+          const returnedAt = line.isReturned && line.returnDate
+            ? asDateOrToday(line.returnDate)
+            : monthEnd;
+          const endDate = isBefore(monthEnd, returnedAt) ? monthEnd : returnedAt;
           const days = Math.max(differenceInCalendarDays(endDate, batchBillingStart), 0);
           const weeks = billableDaysToWeeks(days);
+          const months = 1;
+
           return {
-            ...l,
+            ...line,
             weeks,
             weeksLabel: formatWeeksDaysLabel(days),
-            lineTotal: l.quantity * l.effectiveWeeklyRate * weeks,
+            monthlyUnits: months,
+            monthlyUnitsLabel: formatMonthlyUnitsLabel(months),
+            lineTotal: line.quantity * (
+              line.billingFrequency === "monthly"
+                ? line.effectiveMonthlyRate * months
+                : line.effectiveWeeklyRate * weeks
+            ),
           };
         });
+
       return {
         ...batch,
         dispatchDate: format(batchBillingStart, "yyyy-MM-dd"),
@@ -1525,14 +1585,43 @@ const Accounting = () => {
         hireWeeks: batchWeeks,
         hireWeeksLabel: batchWeeksLabel,
         lines,
-        batchHireTotal: lines.reduce((s, l) => s + l.lineTotal, 0),
-        batchReturnedReference: lines.filter((l) => l.isReturned).reduce((s, l) => s + l.lineTotal, 0),
+        batchHireTotal: lines.reduce((sum, line) => sum + line.lineTotal, 0),
+        batchReturnedReference: lines.filter((line) => line.isReturned).reduce((sum, line) => sum + line.lineTotal, 0),
       };
     });
 
+    const legacyLines = invoice.hireBreakdown
+      .filter((line) => {
+        if (!line.isReturned || !line.returnDate) return true;
+        const returnedAt = asDateOrToday(line.returnDate);
+        return line.billingFrequency === "monthly"
+          ? isBefore(monthStart, returnedAt)
+          : format(returnedAt, "yyyy-MM-dd") >= format(monthStart, "yyyy-MM-dd");
+      })
+      .map((line) => {
+        const returnedAt = line.isReturned && line.returnDate
+          ? asDateOrToday(line.returnDate)
+          : monthEnd;
+        const endDate = isBefore(monthEnd, returnedAt) ? monthEnd : returnedAt;
+        const days = Math.max(differenceInCalendarDays(endDate, billingStartDate), 0);
+        const weeks = billableDaysToWeeks(days);
+        return {
+          ...line,
+          weeks,
+          weeksLabel: formatWeeksDaysLabel(days),
+          monthlyUnits: monthUnits,
+          monthlyUnitsLabel: monthUnitsLabel,
+          lineTotal: line.quantity * (
+            line.billingFrequency === "monthly"
+              ? line.effectiveMonthlyRate * monthUnits
+              : line.effectiveWeeklyRate * weeks
+          ),
+        };
+      });
+
     const monthlyHireTotal = monthlyBatches.length > 0
-      ? monthlyBatches.reduce((s, b) => s + b.batchHireTotal, 0)
-      : invoice.hireBreakdown.reduce((s, l) => s + l.quantity * l.effectiveWeeklyRate * monthWeeks, 0);
+      ? monthlyBatches.reduce((sum, batch) => sum + batch.batchHireTotal, 0)
+      : legacyLines.reduce((sum, line) => sum + line.lineTotal, 0);
 
     const monthInvoice: ClientInvoice = {
       ...invoice,
@@ -1540,15 +1629,9 @@ const Accounting = () => {
       hireDays: monthDays,
       hireWeeks: monthWeeks,
       hireWeeksLabel: monthWeeksLabel,
-      // No date suffix on invoice number
       invoiceNumber: invoice.invoiceNumber,
       dispatchBatches: monthlyBatches,
-      hireBreakdown: invoice.hireBreakdown.map((l) => ({
-        ...l,
-        weeks: monthWeeks,
-        weeksLabel: monthWeeksLabel,
-        lineTotal: l.quantity * l.effectiveWeeklyRate * monthWeeks,
-      })),
+      hireBreakdown: legacyLines,
       hireTotal: monthlyHireTotal,
       grandTotal: monthlyHireTotal + invoice.policyTotal,
     };
@@ -1584,7 +1667,7 @@ const Accounting = () => {
         const monthIdx = Number(action.replace("monthly:", ""));
         const months = generateMonthlyInvoices(inv);
         const m = months[monthIdx];
-        if (m) openMonthlyInvoice(inv, m.startDate, m.endDate, m.label);
+        if (m) openMonthlyInvoice(inv, m.startDate, m.endDate);
       }
     }, 0);
   };
@@ -1931,6 +2014,7 @@ const Accounting = () => {
                                     dateCreated: formatReportDate(q.created_at),
                                     createdBy: profilesMap.get(q.created_by) || q.created_by || "-",
                                     discountRate: 0,
+                                    billingFrequency: lineItems[0]?.billing_frequency === "monthly" ? "monthly" : "weekly",
                                     clientId: q.client_id || "",
                                     items: lineItems.map((li) => {
                                       const qty = (li.delivered_quantity ?? 0) > 0 ? li.delivered_quantity : li.quantity ?? 0;
@@ -1944,6 +2028,7 @@ const Accounting = () => {
                                         warehouseAvailableQty: 0,
                                         massPerItem: li.mass_per_item ?? 0,
                                         weeklyRate: rate,
+                                        monthlyRate: li.monthly_rate ?? 0,
                                         weeklyTotal: effectiveRate * qty,
                                         discountRate: disc,
                                       };

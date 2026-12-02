@@ -97,6 +97,7 @@ export interface HireQuotationReportData {
   officeEmail: string;
   createdBy: string;
   discountRate: number;
+  billingFrequency?: "weekly" | "monthly";
   comments?: string;
   clientId?: string;
   siteId?: string;
@@ -107,6 +108,7 @@ export interface HireQuotationReportData {
     warehouseAvailableQty: number;
     massPerItem: number | null;
     weeklyRate: number;
+    monthlyRate?: number;
     weeklyTotal: number;
     discountRate: number;
   }>;
@@ -1231,11 +1233,14 @@ export const generateHireQuotationReportPDF = (data: HireQuotationReportData) =>
 
   const isSinglePage = data.items.length <= 5;
 
+  const isMonthly = data.billingFrequency === "monthly";
+  const periodUnit = isMonthly ? "Month" : "Week";
   const totalQuantity = data.items.reduce((sum, item) => sum + item.quantity, 0);
   const totalMass = data.items.reduce((sum, item) => sum + (item.massPerItem ?? 0) * item.quantity, 0);
   const subtotal = data.items.reduce((sum, item) => {
     const discountRate = Math.min(Math.max(item.discountRate, 0), 100) / 100;
-    return sum + item.weeklyRate * (1 - discountRate) * item.quantity;
+    const selectedRate = isMonthly ? item.monthlyRate ?? 0 : item.weeklyRate;
+    return sum + selectedRate * (1 - discountRate) * item.quantity;
   }, 0);
   const vatAmount = subtotal * 0.16;
   const totalWithVat = subtotal + vatAmount;
@@ -1281,14 +1286,16 @@ export const generateHireQuotationReportPDF = (data: HireQuotationReportData) =>
           <th>Description</th>
           <th class="text-right">Qty</th>
           <th class="text-right">Mass</th>
-          <th class="text-right">Rate</th>
-          <th class="text-right">Hire/Week</th>
+          <th class="text-right">${isMonthly ? "Selected Monthly Rate (KES)" : "Rate"}</th>
+          ${isMonthly ? '<th class="text-right">Discount</th>' : ""}
+          <th class="text-right">${isMonthly ? "Net Hire / Month (KES)" : "Hire/Week"}</th>
         </tr>
       </thead>
       <tbody>
         ${data.items.map((item) => {
           const discountRate = Math.min(Math.max(item.discountRate, 0), 100) / 100;
-          const discountedRate = item.weeklyRate * (1 - discountRate);
+          const selectedRate = isMonthly ? item.monthlyRate ?? 0 : item.weeklyRate;
+          const discountedRate = selectedRate * (1 - discountRate);
           const discountedTotal = discountedRate * item.quantity;
           const massValue = item.massPerItem != null ? Number(item.massPerItem).toFixed(2) : "-";
           return `<tr>
@@ -1296,7 +1303,8 @@ export const generateHireQuotationReportPDF = (data: HireQuotationReportData) =>
             <td>${item.description || "-"}</td>
             <td class="text-right">${item.quantity}</td>
             <td class="text-right">${massValue}</td>
-            <td class="text-right">${Number(discountedRate).toFixed(2)}</td>
+            <td class="text-right">${Number(isMonthly ? selectedRate : discountedRate).toFixed(2)}</td>
+            ${isMonthly ? `<td class="text-right">${Number(item.discountRate).toFixed(2)}%</td>` : ""}
             <td class="text-right">${Number(discountedTotal).toFixed(2)}</td>
           </tr>`;
         }).join("")}
@@ -1304,7 +1312,7 @@ export const generateHireQuotationReportPDF = (data: HireQuotationReportData) =>
           <td colspan="2" style="font-weight:800;"></td>
           <td class="text-right" style="font-weight:800;">Mass (Ton)</td>
           <td class="text-right" style="font-weight:800;">${(totalMass / 1000).toFixed(3)}</td>
-          <td colspan="2" class="text-right" style="font-weight:800;"></td>
+          <td colspan="${isMonthly ? 3 : 2}" class="text-right" style="font-weight:800;"></td>
         </tr>
       </tbody>
     </table>
@@ -1354,9 +1362,9 @@ export const generateHireQuotationReportPDF = (data: HireQuotationReportData) =>
 
       <div>
         <div class="hq-totals">
-          <div class="hq-totals-row"><span>Net Value Per Week</span><span>:</span><strong style="text-align:right;">${Number(subtotal).toFixed(2)}</strong></div>
-          <div class="hq-totals-row"><span>Vat Per Week 16%</span><span>:</span><strong style="text-align:right;">${Number(vatAmount).toFixed(2)}</strong></div>
-          <div class="hq-totals-row grand"><span>Total Charge Per Week</span><span>: KES</span><strong style="text-align:right;">${Number(statementTotal).toFixed(2)}</strong></div>
+          <div class="hq-totals-row"><span>Net Value Per ${periodUnit}</span><span>:</span><strong style="text-align:right;">${Number(subtotal).toFixed(2)}</strong></div>
+          <div class="hq-totals-row"><span>VAT Per ${periodUnit} 16%</span><span>:</span><strong style="text-align:right;">${Number(vatAmount).toFixed(2)}</strong></div>
+          <div class="hq-totals-row grand"><span>Total Charge Per ${periodUnit}</span><span>: KES</span><strong style="text-align:right;">${Number(statementTotal).toFixed(2)}</strong></div>
           <div class="hq-totals-add">
             <div class="hq-totals-row"><span>Additional Charges</span><span>:</span><strong style="text-align:right;">0.00</strong></div>
             <div class="hq-totals-row"><span>Vat 16%</span><span>:</span><strong style="text-align:right;">0.00</strong></div>
