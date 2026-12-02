@@ -315,15 +315,16 @@ const clampEquipmentHireDiscount = (
   const parsed = typeof value === "number" ? value : Number(value);
   const requestedDiscount = Math.min(Math.max(Number.isFinite(parsed) ? parsed : 0, 0), 100);
   if (item.billingFrequency !== "monthly") return requestedDiscount;
+  const wholePercentDiscount = Math.floor(requestedDiscount);
 
   const minimumMonthlyRate = getEquipmentRateOptions(item.itemCode)?.minimum.monthly;
   const monthlyRate = Number(item.monthlyRate);
   if (minimumMonthlyRate === undefined || !Number.isFinite(monthlyRate) || monthlyRate <= 0) {
-    return requestedDiscount;
+    return wholePercentDiscount;
   }
 
-  const maxDiscount = Math.max(0, ((monthlyRate - minimumMonthlyRate) / monthlyRate) * 100);
-  return Math.min(requestedDiscount, Math.floor((maxDiscount + Number.EPSILON) * 100) / 100);
+  const maxDiscount = Math.floor(Math.max(0, ((monthlyRate - minimumMonthlyRate) / monthlyRate) * 100) + Number.EPSILON);
+  return Math.min(wholePercentDiscount, maxDiscount);
 };
 
 const deriveDraftIdFromClient = (quotation?: HireQuotation | null) => {
@@ -4184,7 +4185,7 @@ const HireQuotationWorkflow = ({
                               type="number"
                               min="0"
                               max={clampEquipmentHireDiscount(item, 100)}
-                              step="0.01"
+                              step="1"
                               className="h-8 w-20 text-right"
                               value={String(clampEquipmentHireDiscount(item, item.hireDiscount))}
                               onChange={(e) => {
