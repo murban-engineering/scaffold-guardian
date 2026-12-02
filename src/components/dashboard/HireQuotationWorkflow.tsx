@@ -308,6 +308,24 @@ const parseNumber = (value: string) => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
+const clampEquipmentHireDiscount = (
+  item: Pick<EquipmentItem, "itemCode" | "billingFrequency" | "monthlyRate">,
+  value: string | number
+) => {
+  const parsed = typeof value === "number" ? value : Number(value);
+  const requestedDiscount = Math.min(Math.max(Number.isFinite(parsed) ? parsed : 0, 0), 100);
+  if (item.billingFrequency !== "monthly") return requestedDiscount;
+
+  const minimumMonthlyRate = getEquipmentRateOptions(item.itemCode)?.minimum.monthly;
+  const monthlyRate = Number(item.monthlyRate);
+  if (minimumMonthlyRate === undefined || !Number.isFinite(monthlyRate) || monthlyRate <= 0) {
+    return requestedDiscount;
+  }
+
+  const maxDiscount = Math.max(0, ((monthlyRate - minimumMonthlyRate) / monthlyRate) * 100);
+  return Math.min(requestedDiscount, Math.floor((maxDiscount + Number.EPSILON) * 100) / 100);
+};
+
 const deriveDraftIdFromClient = (quotation?: HireQuotation | null) => {
   const clientId = (quotation?.client_id || "").trim().toLowerCase();
   return clientId ? `client:${clientId}` : null;
@@ -1232,7 +1250,7 @@ const HireQuotationWorkflow = ({
               part_number: item.itemCode,
               description: item.description,
               quantity: parseNumber(item.qtyDelivered),
-              hire_discount: parseNumber(item.hireDiscount),
+              hire_discount: clampEquipmentHireDiscount(item, item.hireDiscount),
               mass_per_item: parseNumber(item.massPerItem),
               weekly_rate: parseNumber(item.weeklyRate),
               monthly_rate: item.billingFrequency === "monthly" ? parseNumber(item.monthlyRate) : null,
@@ -1432,7 +1450,7 @@ const HireQuotationWorkflow = ({
     if (item.billingFrequency === "monthly") return total;
     const qty = parseNumber(item.qtyDelivered);
     const rate = parseNumber(item.weeklyRate);
-    const discountRate = Math.min(Math.max(parseNumber(item.hireDiscount), 0), 100) / 100;
+    const discountRate = clampEquipmentHireDiscount(item, item.hireDiscount) / 100;
     return total + qty * Math.max(rate * (1 - discountRate), 0);
   }, 0), [equipmentItems]);
 
@@ -1440,7 +1458,7 @@ const HireQuotationWorkflow = ({
     if (item.billingFrequency !== "monthly") return total;
     const qty = parseNumber(item.qtyDelivered);
     const rate = parseNumber(item.monthlyRate);
-    const discountRate = Math.min(Math.max(parseNumber(item.hireDiscount), 0), 100) / 100;
+    const discountRate = clampEquipmentHireDiscount(item, item.hireDiscount) / 100;
     return total + qty * Math.max(rate * (1 - discountRate), 0);
   }, 0), [equipmentItems]);
 
@@ -2129,7 +2147,7 @@ const HireQuotationWorkflow = ({
           part_number: item.itemCode,
           description: item.description,
           quantity: parseNumber(item.qtyDelivered),
-          hire_discount: parseNumber(item.hireDiscount),
+          hire_discount: clampEquipmentHireDiscount(item, item.hireDiscount),
           mass_per_item: parseNumber(item.massPerItem),
           weekly_rate: parseNumber(item.weeklyRate),
           monthly_rate: item.billingFrequency === "monthly" ? parseNumber(item.monthlyRate) : null,
@@ -2191,7 +2209,7 @@ const HireQuotationWorkflow = ({
         monthlyRate: item.billingFrequency === "monthly" ? parseNumber(item.monthlyRate) : undefined,
         billingFrequency: item.billingFrequency,
         rateTier: item.rateTier === "custom" ? undefined : item.rateTier,
-        hireDiscount: parseNumber(item.hireDiscount),
+        hireDiscount: clampEquipmentHireDiscount(item, item.hireDiscount),
         totalMass: deliveredQty * massPerItem,
       };
     }).filter(item => item.quantityDelivered > 0);
@@ -2779,10 +2797,10 @@ const HireQuotationWorkflow = ({
         weeklyTotal: (() => {
           const rate = parseNumber(item.weeklyRate);
           const qty = parseNumber(item.qtyDelivered);
-          const discountRate = Math.min(Math.max(parseNumber(item.hireDiscount), 0), 100) / 100;
+          const discountRate = clampEquipmentHireDiscount(item, item.hireDiscount) / 100;
           return qty * Math.max(rate * (1 - discountRate), 0);
         })(),
-        discountRate: parseNumber(item.hireDiscount),
+        discountRate: clampEquipmentHireDiscount(item, item.hireDiscount),
       })),
     };
 
@@ -2816,7 +2834,7 @@ const HireQuotationWorkflow = ({
             part_number: item.itemCode,
             description: item.description,
             quantity: parseNumber(item.qtyDelivered),
-            hire_discount: parseNumber(item.hireDiscount),
+            hire_discount: clampEquipmentHireDiscount(item, item.hireDiscount),
             mass_per_item: parseNumber(item.massPerItem),
             weekly_rate: parseNumber(item.weeklyRate),
             monthly_rate: item.billingFrequency === "monthly" ? parseNumber(item.monthlyRate) : null,
@@ -2874,7 +2892,7 @@ const HireQuotationWorkflow = ({
         weeklyTotal: (() => {
           const rate = parseNumber(item.weeklyRate);
           const qty = parseNumber(item.qtyDelivered);
-          const discountRate = Math.min(Math.max(parseNumber(item.hireDiscount), 0), 100) / 100;
+          const discountRate = clampEquipmentHireDiscount(item, item.hireDiscount) / 100;
           return qty * Math.max(rate * (1 - discountRate), 0);
         })(),
       })),
@@ -4080,7 +4098,7 @@ const HireQuotationWorkflow = ({
                       const rateOptions = getEquipmentRateOptions(item.itemCode);
                       const selectedRateTier = resolveEquipmentRateSelection(item.itemCode, item.billingFrequency, item.rateTier, weeklyRate, monthlyRate);
                       const mass = parseNumber(item.massPerItem);
-                      const discountRate = Math.min(Math.max(parseNumber(item.hireDiscount), 0), 100) / 100;
+                      const discountRate = clampEquipmentHireDiscount(item, item.hireDiscount) / 100;
                       const hireRate = Math.max(rate * (1 - discountRate), 0);
                       const periodTotal = qty * hireRate;
                       return (
@@ -4165,15 +4183,16 @@ const HireQuotationWorkflow = ({
                             <Input
                               type="number"
                               min="0"
-                              max="100"
+                              max={clampEquipmentHireDiscount(item, 100)}
+                              step="0.01"
                               className="h-8 w-20 text-right"
-                              value={item.hireDiscount}
+                              value={String(clampEquipmentHireDiscount(item, item.hireDiscount))}
                               onChange={(e) => {
                                 const value = e.target.value;
                                 setEquipmentItems((prev) =>
                                   prev.map((entry, entryIndex) =>
                                     idx === 0 || entryIndex === idx
-                                      ? { ...entry, hireDiscount: value }
+                                      ? { ...entry, hireDiscount: String(clampEquipmentHireDiscount(entry, value)) }
                                       : entry
                                   )
                                 );
@@ -4285,7 +4304,7 @@ const HireQuotationWorkflow = ({
                         const qty = parseNumber(item.qtyDelivered);
                         const isMonthly = item.billingFrequency === "monthly";
                         const rate = isMonthly ? parseNumber(item.monthlyRate) : parseNumber(item.weeklyRate);
-                        const discount = Math.min(Math.max(parseNumber(item.hireDiscount), 0), 100);
+                        const discount = clampEquipmentHireDiscount(item, item.hireDiscount);
                         const effectiveRate = Math.max(rate * (1 - discount / 100), 0);
                         const hirePerPeriod = qty * effectiveRate;
                         return (
