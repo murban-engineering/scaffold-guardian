@@ -4068,7 +4068,6 @@ const HireQuotationWorkflow = ({
                 <Label htmlFor="equipment-billing-frequency" className="text-sm font-medium">Billing Frequency</Label>
                 <Select
                   value={equipmentBillingFrequency}
-                  disabled={equipmentItems.some(isEquipmentItemLocked)}
                   onValueChange={(value) => {
                     const frequency = value as "weekly" | "monthly";
                     if (frequency === "monthly" && !monthlyRatesAvailable) {
