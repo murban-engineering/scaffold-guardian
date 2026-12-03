@@ -94,6 +94,8 @@ const partNumberAliases: Record<string, string> = {
   "2710604": "2710684", // Sleeve Coupler
   "1105077A": "1105077", // Estimate: same 2000mm non-tilt board rate as listed base code
   "1105016A": "1105016", // Estimate: same 90-degree coupler rate as listed base code
+  "1105076B": "1105076A", // Estimate: same 2500mm board rates as adjacent listed variants
+  "0145341A": "145341", // Estimate: same Kwikstage connector rates as listed base code
 };
 
 // Some legacy inventory rows reused a valid part number for a different item.
