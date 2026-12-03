@@ -737,7 +737,7 @@ const InventoryOverview = ({ externalSearch, chartOnly }: { externalSearch?: str
                   const showHeader = group !== lastGroup;
                   lastGroup = group;
                   const rowMetrics = metricsById.get(item.id);
-                  const rateOptions = getEquipmentRateOptions(item.part_number);
+                  const rateOptions = getEquipmentRateOptions(item.part_number, item.description);
                   return (
                     <Fragment key={item.id}>
                       {showHeader && (
@@ -783,7 +783,7 @@ const InventoryOverview = ({ externalSearch, chartOnly }: { externalSearch?: str
                           )}
                         </TableCell>
                         <TableCell className="text-right font-medium">
-                          {formatCurrency(getEquipmentTargetWeeklyRate(item.part_number) ?? item.weekly_rate)}
+                          {formatCurrency(getEquipmentTargetWeeklyRate(item.part_number, item.description) ?? item.weekly_rate)}
                         </TableCell>
                         <TableCell className="text-right font-medium">
                           {formatCurrency(item.unit_price)}

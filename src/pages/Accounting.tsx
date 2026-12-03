@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Printer, CalendarDays, DollarSign, Users, Search, ClipboardList } from "lucide-react";
 import { generateHireQuotationReportPDF, HireQuotationReportData } from "@/lib/pdfGenerator";
 import { asDateOrToday, formatReportDate, formatReportDateTime, resolveDispatchDateFromHistoryPayload, toIsoDateOrToday } from "@/lib/accountingDates";
-import { getEquipmentTargetWeeklyRate } from "@/lib/equipmentTargetWeeklyRates";
+import { getEquipmentRateOptions, getEquipmentTargetWeeklyRate } from "@/lib/equipmentTargetWeeklyRates";
 
 const currency = new Intl.NumberFormat("en-KE", {
   style: "currency",
@@ -1151,11 +1151,19 @@ const Accounting = () => {
       const lineItemMetaByPart = new Map<string, LineItemMeta>();
       for (const li of lineItems) {
         if (!li.part_number) continue;
+        const rateOptions = getEquipmentRateOptions(li.part_number, li.description);
         const weeklyRate = li.weekly_rate && li.weekly_rate > 0
           ? li.weekly_rate
-          : getEquipmentTargetWeeklyRate(li.part_number) ?? 0;
-        const billingFrequency = li.billing_frequency === "monthly" && (li.monthly_rate ?? 0) > 0 ? "monthly" : "weekly";
-        const monthlyRate = billingFrequency === "monthly" ? li.monthly_rate ?? 0 : 0;
+          : getEquipmentTargetWeeklyRate(li.part_number, li.description) ?? 0;
+        const billingFrequency = li.billing_frequency === "monthly" ? "monthly" : "weekly";
+        const tier = li.rate_tier === "minimum" || li.rate_tier === "minimum_monthly"
+          ? "minimum"
+          : "target";
+        const monthlyRate = billingFrequency === "monthly"
+          ? li.monthly_rate && li.monthly_rate > 0
+            ? li.monthly_rate
+            : rateOptions?.[tier].monthly ?? rateOptions?.target.monthly ?? 0
+          : 0;
         const discountRate = Math.min(Math.max(li.hire_discount ?? 0, 0), 100);
         const effectiveWeeklyRate = Math.max(weeklyRate * (1 - discountRate / 100), 0);
         const effectiveMonthlyRate = Math.max(monthlyRate * (1 - discountRate / 100), 0);
@@ -1385,9 +1393,17 @@ const Accounting = () => {
         }
         const weeklyRate = li.weekly_rate && li.weekly_rate > 0
           ? li.weekly_rate
-          : getEquipmentTargetWeeklyRate(li.part_number) ?? 0;
-        const billingFrequency = li.billing_frequency === "monthly" && (li.monthly_rate ?? 0) > 0 ? "monthly" : "weekly";
-        const monthlyRate = billingFrequency === "monthly" ? li.monthly_rate ?? 0 : 0;
+          : getEquipmentTargetWeeklyRate(li.part_number, li.description) ?? 0;
+        const rateOptions = getEquipmentRateOptions(li.part_number, li.description);
+        const billingFrequency = li.billing_frequency === "monthly" ? "monthly" : "weekly";
+        const tier = li.rate_tier === "minimum" || li.rate_tier === "minimum_monthly"
+          ? "minimum"
+          : "target";
+        const monthlyRate = billingFrequency === "monthly"
+          ? li.monthly_rate && li.monthly_rate > 0
+            ? li.monthly_rate
+            : rateOptions?.[tier].monthly ?? rateOptions?.target.monthly ?? 0
+          : 0;
         const discountRate = Math.min(Math.max(li.hire_discount ?? 0, 0), 100);
         const effectiveWeeklyRate = Math.max(weeklyRate * (1 - discountRate / 100), 0);
         const effectiveMonthlyRate = Math.max(monthlyRate * (1 - discountRate / 100), 0);

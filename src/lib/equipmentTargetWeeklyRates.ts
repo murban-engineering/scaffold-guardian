@@ -85,19 +85,58 @@ for (const [bomi, options] of rateRows) {
   ratesByPartNumber.set(normalizedBomiKey, options);
 }
 
-export const getEquipmentRateOptions = (partNumber: string | null | undefined) => {
-  const key = (partNumber ?? "").trim().toUpperCase();
-  return key ? ratesByPartNumber.get(key) ?? ratesByPartNumber.get(normalizeBomiPartNumber(key)) : undefined;
+// Older inventory rows contain these BOMI code transcription variants. Keep
+// them as aliases so quotations and accounting resolve to the rate-card code.
+const partNumberAliases: Record<string, string> = {
+  "1005511": "1105511", // Staircase Centre Handrail
+  "1905016": "1105016", // Coupler 90 Deg 50x50mm galv
+  "1905059": "1105059", // Coupler Swivel 50x50mm galv
+  "2710604": "2710684", // Sleeve Coupler
 };
 
-export const getEquipmentTargetWeeklyRate = (partNumber: string | null | undefined) =>
-  getEquipmentRateOptions(partNumber)?.target.weekly;
+// Some legacy inventory rows reused a valid part number for a different item.
+// Use the description to distinguish those rows when it is available.
+const descriptionRateAliases: Record<string, string> = {
+  "KWIKSTAGE STANDARD 1000": "1105001",
+  "HOOK ON BOARD 1500 TWO HOOKS": "1105085A",
+  "HOOK ON BOARD 900 NON TILT": "1105085B",
+  "HOOK ON BOARD 900 NON TILT STEEL": "1105085B",
+};
+
+const normalizeEquipmentDescription = (description: string | null | undefined) =>
+  (description ?? "")
+    .toUpperCase()
+    .replace(/\bMM\b/g, "")
+    .replace(/[^A-Z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+
+export const getEquipmentRateOptions = (
+  partNumber: string | null | undefined,
+  description?: string | null
+) => {
+  const descriptionRateCode = descriptionRateAliases[normalizeEquipmentDescription(description)];
+  if (descriptionRateCode) return ratesByPartNumber.get(descriptionRateCode);
+
+  const key = (partNumber ?? "").trim().toUpperCase();
+  if (!key) return undefined;
+
+  const normalizedKey = normalizeBomiPartNumber(key);
+  const aliasedKey = partNumberAliases[key] ?? partNumberAliases[normalizedKey] ?? key;
+  return ratesByPartNumber.get(aliasedKey) ?? ratesByPartNumber.get(normalizeBomiPartNumber(aliasedKey));
+};
+
+export const getEquipmentTargetWeeklyRate = (
+  partNumber: string | null | undefined,
+  description?: string | null
+) => getEquipmentRateOptions(partNumber, description)?.target.weekly;
 
 export const getEquipmentRateTierForWeeklyRate = (
   partNumber: string | null | undefined,
-  weeklyRate: number
+  weeklyRate: number,
+  description?: string | null
 ): EquipmentRateTier | "custom" => {
-  const options = getEquipmentRateOptions(partNumber);
+  const options = getEquipmentRateOptions(partNumber, description);
   if (!options) return "custom";
 
   const matchingTier = (["minimum", "target", "premium"] as const).find(
