@@ -351,6 +351,29 @@ const clampEquipmentMonthlyHirePrice = (
   return Math.min(Math.max(candidate, bounds.minimum), bounds.maximum);
 };
 
+const getEquipmentWeeklyPriceBounds = (item: Pick<EquipmentItem, "itemCode">) => {
+  const options = getEquipmentRateOptions(item.itemCode);
+  if (!options) return undefined;
+  return { minimum: options.minimum.weekly, maximum: options.premium.weekly };
+};
+
+const clampEquipmentWeeklyHirePrice = (
+  item: Pick<EquipmentItem, "itemCode" | "weeklyRate">,
+  value: string | number,
+  fallbackValue: string | number = item.weeklyRate
+) => {
+  const bounds = getEquipmentWeeklyPriceBounds(item);
+  const parsed = typeof value === "number" ? value : Number(value);
+  const fallback = typeof fallbackValue === "number" ? fallbackValue : Number(fallbackValue);
+  const candidate = Number.isFinite(parsed)
+    ? parsed
+    : Number.isFinite(fallback)
+      ? fallback
+      : bounds?.minimum ?? 0;
+  if (!bounds) return Math.max(candidate, 0);
+  return Math.min(Math.max(candidate, bounds.minimum), bounds.maximum);
+};
+
 const deriveDraftIdFromClient = (quotation?: HireQuotation | null) => {
   const clientId = (quotation?.client_id || "").trim().toLowerCase();
   return clientId ? `client:${clientId}` : null;
@@ -967,6 +990,7 @@ const HireQuotationWorkflow = ({
 
   const [equipmentItems, setEquipmentItems] = useState<EquipmentItem[]>([]);
   const [monthlyPriceDrafts, setMonthlyPriceDrafts] = useState<Record<string, string>>({});
+  const [weeklyPriceDrafts, setWeeklyPriceDrafts] = useState<Record<string, string>>({});
   const [equipmentBillingFrequency, setEquipmentBillingFrequency] = useState<"weekly" | "monthly">("weekly");
 
   useEffect(() => {
@@ -1477,7 +1501,8 @@ const HireQuotationWorkflow = ({
     const qty = parseNumber(item.qtyDelivered);
     const rate = parseNumber(item.weeklyRate);
     const discountRate = clampEquipmentHireDiscount(item, item.hireDiscount) / 100;
-    return total + qty * Math.max(rate * (1 - discountRate), 0);
+    const hireRate = clampEquipmentWeeklyHirePrice(item, Math.max(rate * (1 - discountRate), 0), rate);
+    return total + qty * hireRate;
   }, 0), [equipmentItems]);
 
   const monthlyHireTotal = useMemo(() => equipmentItems.reduce((total, item) => {
@@ -2060,7 +2085,7 @@ const HireQuotationWorkflow = ({
         monthlyRate: equipmentBillingFrequency === "monthly" ? String(options?.target.monthly ?? "") : "",
         billingFrequency: equipmentBillingFrequency,
         rateTier: equipmentBillingFrequency === "monthly" ? "target_monthly" : "target_weekly",
-        hireDiscount: inheritedDiscount,
+        hireDiscount: equipmentBillingFrequency === "weekly" ? "0" : inheritedDiscount,
         massPerItem: String(scaffold.mass_per_item || 0),
         notes: "",
         warehouseAvailableQty: scaffold.quantity ?? 0,
@@ -4102,7 +4127,7 @@ const HireQuotationWorkflow = ({
                     <th className="px-3 py-2 text-right font-medium">Qty</th>
                     <th className="px-3 py-2 text-right font-medium">Mass/Item</th>
                     <th className="px-3 py-2 text-right font-medium">Selected {equipmentBillingFrequency === "monthly" ? "Monthly" : "Weekly"} Rate</th>
-                    <th className="px-3 py-2 text-right font-medium">{equipmentBillingFrequency === "monthly" ? "Monthly Price (Ksh)" : "Discount (%)"}</th>
+                    <th className="px-3 py-2 text-right font-medium">{equipmentBillingFrequency === "monthly" ? "Monthly Price (Ksh)" : "Weekly Price (Ksh)"}</th>
                     <th className="px-3 py-2 text-right font-medium">Hire</th>
                     <th className="px-3 py-2 text-right font-medium">{equipmentBillingFrequency === "monthly" ? "Monthly Total" : "Weekly Total"}</th>
                     <th className="px-3 py-2 text-center font-medium">Actions</th>
@@ -4126,12 +4151,14 @@ const HireQuotationWorkflow = ({
                       const selectedRateTier = resolveEquipmentRateSelection(item.itemCode, item.billingFrequency, item.rateTier, weeklyRate, monthlyRate);
                       const mass = parseNumber(item.massPerItem);
                       const monthlyPriceBounds = getEquipmentMonthlyPriceBounds(item);
+                      const weeklyPriceBounds = getEquipmentWeeklyPriceBounds(item);
                       const discountRate = clampEquipmentHireDiscount(item, item.hireDiscount) / 100;
                       const calculatedHireRate = Math.max(rate * (1 - discountRate), 0);
                       const hireRate = isMonthly
                         ? clampEquipmentMonthlyHirePrice(item, calculatedHireRate, rate)
-                        : calculatedHireRate;
+                        : clampEquipmentWeeklyHirePrice(item, calculatedHireRate, rate);
                       const monthlyPrice = clampEquipmentMonthlyHirePrice(item, hireRate, hireRate);
+                      const weeklyPrice = clampEquipmentWeeklyHirePrice(item, hireRate, hireRate);
                       const periodTotal = qty * hireRate;
                       return (
                         <tr key={item.id} className="border-t border-border">
@@ -4178,6 +4205,7 @@ const HireQuotationWorkflow = ({
                                           monthlyRate: monthlyRate === null ? "" : String(monthlyRate),
                                           billingFrequency: equipmentBillingFrequency,
                                           rateTier: `${tier}_${equipmentBillingFrequency}` as EquipmentRateSelection,
+                                          hireDiscount: equipmentBillingFrequency === "weekly" ? "0" : entry.hireDiscount,
                                         }
                                       : entry
                                   ));
@@ -4252,22 +4280,39 @@ const HireQuotationWorkflow = ({
                             ) : (
                               <Input
                                 type="number"
-                                min="0"
-                                max="100"
+                                min={weeklyPriceBounds?.minimum ?? rate}
+                                max={weeklyPriceBounds?.maximum ?? rate}
                                 step="1"
-                                className="h-8 w-20 text-right"
-                                value={String(clampEquipmentHireDiscount(item, item.hireDiscount))}
+                                className="ml-auto h-8 w-28 text-right"
+                                value={weeklyPriceDrafts[item.id] ?? String(weeklyPrice)}
                                 onChange={(e) => {
                                   const value = e.target.value;
-                                  setEquipmentItems((prev) =>
-                                    prev.map((entry, entryIndex) =>
-                                      idx === 0 || entryIndex === idx
-                                        ? { ...entry, hireDiscount: String(clampEquipmentHireDiscount(entry, value)) }
-                                        : entry
-                                    )
-                                  );
+                                  setWeeklyPriceDrafts((prev) => ({ ...prev, [item.id]: value }));
+                                  const enteredPrice = Number(value);
+                                  if (!weeklyPriceBounds || value === "" || !Number.isFinite(enteredPrice) || enteredPrice < weeklyPriceBounds.minimum || enteredPrice > weeklyPriceBounds.maximum) return;
+                                  setEquipmentItems((prev) => prev.map((entry, entryIndex) =>
+                                    entryIndex === idx
+                                      ? { ...entry, weeklyRate: String(enteredPrice), billingFrequency: "weekly", rateTier: "custom", hireDiscount: "0" }
+                                      : entry
+                                  ));
                                 }}
-                                disabled={isEquipmentItemLocked(item)}
+                                onBlur={(e) => {
+                                  const nextPrice = clampEquipmentWeeklyHirePrice(item, e.currentTarget.value, weeklyPrice);
+                                  setEquipmentItems((prev) => prev.map((entry, entryIndex) =>
+                                    entryIndex === idx
+                                      ? { ...entry, weeklyRate: String(nextPrice), billingFrequency: "weekly", rateTier: "custom", hireDiscount: "0" }
+                                      : entry
+                                  ));
+                                  setWeeklyPriceDrafts((prev) => {
+                                    const next = { ...prev };
+                                    delete next[item.id];
+                                    return next;
+                                  });
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") e.currentTarget.blur();
+                                }}
+                                disabled={isEquipmentItemLocked(item) || !weeklyPriceBounds}
                               />
                             )}
                           </td>
