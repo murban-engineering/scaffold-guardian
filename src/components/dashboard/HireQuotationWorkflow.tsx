@@ -174,20 +174,21 @@ const resolveEquipmentRateSelection = (
   billingFrequency: "weekly" | "monthly" | null | undefined,
   persistedTier: string | null | undefined,
   weeklyRate: number,
-  monthlyRate: number
+  monthlyRate: number,
+  description?: string | null
 ): EquipmentRateSelection | "custom" => {
   if (persistedTier && equipmentRateSelections.includes(persistedTier as EquipmentRateSelection)) return persistedTier as EquipmentRateSelection;
   if (persistedTier === "minimum" || persistedTier === "target" || persistedTier === "premium") {
     if (billingFrequency === "monthly" && persistedTier !== "premium") return `${persistedTier}_monthly` as EquipmentRateSelection;
     return `${persistedTier}_weekly` as EquipmentRateSelection;
   }
-  const options = getEquipmentRateOptions(partNumber);
+  const options = getEquipmentRateOptions(partNumber, description);
   if (billingFrequency === "monthly" && options) {
     const match = (["minimum", "target"] as const).find((tier) => options[tier].monthly === monthlyRate);
     if (match) return `${match}_monthly`;
     return "custom";
   }
-  const weeklyTier = getEquipmentRateTierForWeeklyRate(partNumber, weeklyRate);
+  const weeklyTier = getEquipmentRateTierForWeeklyRate(partNumber, weeklyRate, description);
   return weeklyTier === "custom" ? "custom" : `${weeklyTier}_weekly`;
 };
 
@@ -310,7 +311,7 @@ const parseNumber = (value: string) => {
 };
 
 const clampEquipmentHireDiscount = (
-  item: Pick<EquipmentItem, "itemCode" | "billingFrequency" | "monthlyRate">,
+  item: Pick<EquipmentItem, "itemCode" | "description" | "billingFrequency" | "monthlyRate">,
   value: string | number
 ) => {
   const parsed = typeof value === "number" ? value : Number(value);
@@ -318,7 +319,7 @@ const clampEquipmentHireDiscount = (
   if (item.billingFrequency !== "monthly") return requestedDiscount;
   const wholePercentDiscount = Math.floor(requestedDiscount);
 
-  const minimumMonthlyRate = getEquipmentRateOptions(item.itemCode)?.minimum.monthly;
+  const minimumMonthlyRate = getEquipmentRateOptions(item.itemCode, item.description)?.minimum.monthly;
   const monthlyRate = Number(item.monthlyRate);
   if (minimumMonthlyRate === undefined || !Number.isFinite(monthlyRate) || monthlyRate <= 0) {
     return wholePercentDiscount;
@@ -328,14 +329,14 @@ const clampEquipmentHireDiscount = (
   return Math.min(wholePercentDiscount, maxDiscount);
 };
 
-const getEquipmentMonthlyPriceBounds = (item: Pick<EquipmentItem, "itemCode">) => {
-  const options = getEquipmentRateOptions(item.itemCode);
+const getEquipmentMonthlyPriceBounds = (item: Pick<EquipmentItem, "itemCode" | "description">) => {
+  const options = getEquipmentRateOptions(item.itemCode, item.description);
   if (!options || options.minimum.monthly === null || options.target.monthly === null) return undefined;
   return { minimum: options.minimum.monthly, maximum: options.target.monthly };
 };
 
 const clampEquipmentMonthlyHirePrice = (
-  item: Pick<EquipmentItem, "itemCode" | "monthlyRate">,
+  item: Pick<EquipmentItem, "itemCode" | "description" | "monthlyRate">,
   value: string | number,
   fallbackValue: string | number = item.monthlyRate
 ) => {
@@ -351,14 +352,14 @@ const clampEquipmentMonthlyHirePrice = (
   return Math.min(Math.max(candidate, bounds.minimum), bounds.maximum);
 };
 
-const getEquipmentWeeklyPriceBounds = (item: Pick<EquipmentItem, "itemCode">) => {
-  const options = getEquipmentRateOptions(item.itemCode);
+const getEquipmentWeeklyPriceBounds = (item: Pick<EquipmentItem, "itemCode" | "description">) => {
+  const options = getEquipmentRateOptions(item.itemCode, item.description);
   if (!options) return undefined;
   return { minimum: options.minimum.weekly, maximum: options.premium.weekly };
 };
 
 const clampEquipmentWeeklyHirePrice = (
-  item: Pick<EquipmentItem, "itemCode" | "weeklyRate">,
+  item: Pick<EquipmentItem, "itemCode" | "description" | "weeklyRate">,
   value: string | number,
   fallbackValue: string | number = item.weeklyRate
 ) => {
@@ -743,11 +744,11 @@ const HireQuotationWorkflow = ({
       weeklyRate: String(
         lineItem.weekly_rate && lineItem.weekly_rate > 0
           ? lineItem.weekly_rate
-          : getEquipmentTargetWeeklyRate(lineItem.part_number) ?? 0
+          : getEquipmentTargetWeeklyRate(lineItem.part_number, lineItem.description) ?? 0
       ),
       monthlyRate: lineItem.monthly_rate == null ? "" : String(lineItem.monthly_rate),
       billingFrequency: lineItem.billing_frequency === "monthly" ? "monthly" : "weekly",
-      rateTier: resolveEquipmentRateSelection(lineItem.part_number ?? "", lineItem.billing_frequency, lineItem.rate_tier, lineItem.weekly_rate ?? 0, lineItem.monthly_rate ?? 0),
+      rateTier: resolveEquipmentRateSelection(lineItem.part_number ?? "", lineItem.billing_frequency, lineItem.rate_tier, lineItem.weekly_rate ?? 0, lineItem.monthly_rate ?? 0, lineItem.description),
       hireDiscount: String(lineItem.hire_discount ?? 0),
       massPerItem: String(lineItem.mass_per_item ?? 0),
       notes: "",
@@ -925,11 +926,11 @@ const HireQuotationWorkflow = ({
           weeklyRate: String(
             item.weekly_rate && item.weekly_rate > 0
               ? item.weekly_rate
-              : getEquipmentTargetWeeklyRate(item.part_number) ?? 0
+              : getEquipmentTargetWeeklyRate(item.part_number, item.description) ?? 0
           ),
           monthlyRate: item.monthly_rate == null ? "" : String(item.monthly_rate),
           billingFrequency: item.billing_frequency === "monthly" ? "monthly" : "weekly",
-          rateTier: resolveEquipmentRateSelection(item.part_number ?? "", item.billing_frequency, item.rate_tier, item.weekly_rate ?? 0, item.monthly_rate ?? 0),
+          rateTier: resolveEquipmentRateSelection(item.part_number ?? "", item.billing_frequency, item.rate_tier, item.weekly_rate ?? 0, item.monthly_rate ?? 0, item.description),
           hireDiscount: String(item.hire_discount ?? 0),
           massPerItem: String(item.mass_per_item ?? 0),
           notes: "",
@@ -1516,7 +1517,7 @@ const HireQuotationWorkflow = ({
 
   const monthlyRatesAvailable = useMemo(
     () => equipmentItems.every((item) => {
-      const options = getEquipmentRateOptions(item.itemCode);
+      const options = getEquipmentRateOptions(item.itemCode, item.description);
       return !!options && options.minimum.monthly !== null && options.target.monthly !== null;
     }),
     [equipmentItems]
@@ -2069,7 +2070,7 @@ const HireQuotationWorkflow = ({
       toast.success(`Updated quantity for ${scaffold.description || scaffold.part_number}`);
     } else {
       const inheritedDiscount = equipmentItems[0]?.hireDiscount ?? "0";
-      const options = getEquipmentRateOptions(scaffold.part_number);
+      const options = getEquipmentRateOptions(scaffold.part_number, scaffold.description);
       if (equipmentBillingFrequency === "monthly" && (!options || options.target.monthly === null)) {
         toast.error("No monthly hire rate is available for this item.");
         return;
@@ -4017,7 +4018,7 @@ const HireQuotationWorkflow = ({
                                 )}
                                 <SelectItem value={scaffold.id}>
                                   {scaffold.part_number || "-"} - {scaffold.description || scaffold.scaffold_type}
-                                  (Status: {scaffold.status}, Qty: {scaffold.quantity}, Remaining: {remainingQty}, Rate: {formatCurrency(getEquipmentTargetWeeklyRate(scaffold.part_number) ?? scaffold.weekly_rate ?? 0)}/week)
+                                  (Status: {scaffold.status}, Qty: {scaffold.quantity}, Remaining: {remainingQty}, Rate: {formatCurrency(getEquipmentTargetWeeklyRate(scaffold.part_number, scaffold.description) ?? scaffold.weekly_rate ?? 0)}/week)
                                 </SelectItem>
                               </React.Fragment>
                             );
@@ -4076,7 +4077,7 @@ const HireQuotationWorkflow = ({
                     }
                     setEquipmentBillingFrequency(frequency);
                     setEquipmentItems((prev) => prev.map((item) => {
-                      const options = getEquipmentRateOptions(item.itemCode);
+                      const options = getEquipmentRateOptions(item.itemCode, item.description);
                       if (!options) return { ...item, billingFrequency: "weekly", monthlyRate: "", rateTier: "custom" };
                       const currentTier = item.rateTier === "custom"
                         ? "target"
@@ -4147,8 +4148,8 @@ const HireQuotationWorkflow = ({
                       const monthlyRate = parseNumber(item.monthlyRate);
                       const isMonthly = item.billingFrequency === "monthly";
                       const rate = isMonthly ? monthlyRate : weeklyRate;
-                      const rateOptions = getEquipmentRateOptions(item.itemCode);
-                      const selectedRateTier = resolveEquipmentRateSelection(item.itemCode, item.billingFrequency, item.rateTier, weeklyRate, monthlyRate);
+                      const rateOptions = getEquipmentRateOptions(item.itemCode, item.description);
+                      const selectedRateTier = resolveEquipmentRateSelection(item.itemCode, item.billingFrequency, item.rateTier, weeklyRate, monthlyRate, item.description);
                       const mass = parseNumber(item.massPerItem);
                       const monthlyPriceBounds = getEquipmentMonthlyPriceBounds(item);
                       const weeklyPriceBounds = getEquipmentWeeklyPriceBounds(item);
