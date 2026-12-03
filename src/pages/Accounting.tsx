@@ -310,16 +310,11 @@ const renderTaxInvoiceHeader = (invoice: ClientInvoice, billingDateStr: string, 
 const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthlyPeriod?: MonthlyInvoicePeriod) => {
   const win = window.open("", "_blank");
   if (!win) { alert("Please allow popups to print invoices"); return; }
-  const isMonthlyBilling = Boolean(monthlyPeriod);
-
-  const discountAndNetHeaders = isMonthlyBilling
-    ? ""
-    : '<th class="r">Discount</th><th class="r">Net Rate (KES)</th>';
-  const discountAndNetCells = (line: HireLineBreakdown) => isMonthlyBilling
-    ? ""
-    : `<td class="r">${line.discountRate}%</td><td class="r">${currency.format(line.billingFrequency === "monthly" ? line.effectiveMonthlyRate : line.effectiveWeeklyRate)} / ${line.billingFrequency === "monthly" ? "month" : "week"}</td>`;
-  const hireLineColumnCount = isMonthlyBilling ? 6 : 8;
-  const returnedLineColumnCount = isMonthlyBilling ? 7 : 9;
+  const invoiceRateHeader = '<th class="r">Net Rate (KES)</th>';
+  const invoiceRateCell = (line: HireLineBreakdown) =>
+    `<td class="r">${currency.format(line.billingFrequency === "monthly" ? line.effectiveMonthlyRate : line.effectiveWeeklyRate)} / ${line.billingFrequency === "monthly" ? "month" : "week"}</td>`;
+  const hireLineColumnCount = 6;
+  const returnedLineColumnCount = 7;
 
   // ── Build hire section: per-batch if multiple dispatches, flat if single ──
   const hasBatches = invoice.dispatchBatches.length > 0;
@@ -336,8 +331,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthl
               <td>${escapeHtml(l.item)}</td>
               <td class="r">${l.quantity}</td>
               <td class="r">${escapeHtml(l.billingFrequency === "monthly" ? l.monthlyUnitsLabel : l.weeksLabel)}</td>
-              <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.monthlyRate : l.weeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
-              ${discountAndNetCells(l)}
+              ${invoiceRateCell(l)}
               <td class="r">${currency.format(l.lineTotal)}</td>
             </tr>`).join("")
           : `<tr><td colspan="${hireLineColumnCount}" class="c">No items still on site for this batch.</td></tr>`;
@@ -350,7 +344,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthl
               </div>
               <table style="page-break-inside:avoid;break-inside:avoid;">
                 <thead><tr>
-                  <th>Part No</th><th>Description</th><th class="r">Qty Returned</th><th class="r">Return Date</th><th class="r">Period</th><th class="r">Selected Rate (KES)</th>${discountAndNetHeaders}<th class="r">Amount (KES)</th>
+                  <th>Part No</th><th>Description</th><th class="r">Qty Returned</th><th class="r">Return Date</th><th class="r">Period</th>${invoiceRateHeader}<th class="r">Amount (KES)</th>
                 </tr></thead>
                 <tbody>
                   ${returnedLines.map(l => `
@@ -360,8 +354,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthl
                       <td class="r">${l.quantity}</td>
                       <td class="r">${escapeHtml(l.returnDate ? formatReportDate(l.returnDate) : "-")}</td>
                       <td class="r">${escapeHtml(l.billingFrequency === "monthly" ? l.monthlyUnitsLabel : l.weeksLabel)}</td>
-                      <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.monthlyRate : l.weeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
-                      ${discountAndNetCells(l)}
+                      ${invoiceRateCell(l)}
                       <td class="r">${currency.format(l.lineTotal)}</td>
                     </tr>`).join("")}
                 </tbody>
@@ -390,7 +383,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthl
             </div>
             <table style="page-break-inside:avoid;break-inside:avoid;">
               <thead><tr>
-                <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th><th class="r">Selected Rate (KES)</th>${discountAndNetHeaders}<th class="r">Amount (KES)</th>
+                <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th>${invoiceRateHeader}<th class="r">Amount (KES)</th>
               </tr></thead>
               <tbody>${batchRows}</tbody>
               <tfoot>
@@ -414,7 +407,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthl
     : (invoice.hireBreakdown.length > 0
         ? `<table>
             <thead><tr>
-              <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th><th class="r">Selected Rate (KES)</th>${discountAndNetHeaders}<th class="r">Amount (KES)</th>
+              <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th>${invoiceRateHeader}<th class="r">Amount (KES)</th>
             </tr></thead>
             <tbody>
               ${invoice.hireBreakdown.map(l => `
@@ -423,8 +416,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthl
                   <td>${escapeHtml(l.item)}</td>
                   <td class="r">${l.quantity}</td>
                   <td class="r">${escapeHtml(l.billingFrequency === "monthly" ? l.monthlyUnitsLabel : l.weeksLabel)}</td>
-                  <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.monthlyRate : l.weeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
-                  ${discountAndNetCells(l)}
+                  ${invoiceRateCell(l)}
                   <td class="r">${currency.format(l.lineTotal)}</td>
                 </tr>`).join("")}
             </tbody>
@@ -768,8 +760,6 @@ const openWeeklyRateReport = (invoice: ClientInvoice) => {
       <td>${escapeHtml(l.partNumber || "-")}</td>
       <td>${escapeHtml(l.item)}</td>
       <td class="r">${l.quantity}</td>
-      <td class="r">${currency.format(l.weeklyRate)}</td>
-      <td class="r">${l.discountRate}%</td>
       <td class="r">${currency.format(l.effectiveWeeklyRate)}</td>
       <td class="r">${currency.format(l.quantity * l.effectiveWeeklyRate)}</td>
     </tr>`).join("");
@@ -832,7 +822,7 @@ const openWeeklyRateReport = (invoice: ClientInvoice) => {
       <h2>Weekly Hire Charges — Items On Hire (1 Week)</h2>
       <table>
         <thead><tr>
-          <th>#</th><th>Part No</th><th>Description</th><th class="r">Qty On Hire</th><th class="r">Selected Weekly Rate (KES)</th><th class="r">Discount</th><th class="r">Net Weekly Rate (KES)</th><th class="r">Weekly Amount (KES)</th>
+          <th>#</th><th>Part No</th><th>Description</th><th class="r">Qty On Hire</th><th class="r">Net Weekly Rate (KES)</th><th class="r">Weekly Amount (KES)</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
