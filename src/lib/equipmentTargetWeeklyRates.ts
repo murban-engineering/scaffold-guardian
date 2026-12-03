@@ -92,6 +92,8 @@ const partNumberAliases: Record<string, string> = {
   "1905016": "1105016", // Coupler 90 Deg 50x50mm galv
   "1905059": "1105059", // Coupler Swivel 50x50mm galv
   "2710604": "2710684", // Sleeve Coupler
+  "1105077A": "1105077", // Estimate: same 2000mm non-tilt board rate as listed base code
+  "1105016A": "1105016", // Estimate: same 90-degree coupler rate as listed base code
 };
 
 // Some legacy inventory rows reused a valid part number for a different item.
