@@ -121,6 +121,45 @@ const calculateMonthlyInvoiceWeeks = (periodStart: Date, periodEnd: Date, isFirs
 const escapeHtml = (value: string) =>
   value.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;").split('"').join("&quot;").split("'").join("&#39;");
 
+const renderPrintContinuationHeader = (title: string, documentNumber: string, client: string, columnCount: number) =>
+  `<tr class="print-continuation"><th colspan="${columnCount}">${escapeHtml(title)} · ${escapeHtml(documentNumber)} · ${escapeHtml(client)}</th></tr>`;
+
+const renderPrintSectionHeader = (section: string, title: string, documentNumber: string, client: string) =>
+  `<div class="print-section-header">${escapeHtml(section)} · ${escapeHtml(title)} · ${escapeHtml(documentNumber)} · ${escapeHtml(client)}</div>`;
+
+const accountingPrintPaginationCss = `
+  @page { size: A4 portrait; margin: 12mm 10mm; }
+  @media print {
+    .print-bar { display: none !important; }
+    body { margin: 0; padding: 0; }
+    table { break-inside: auto; page-break-inside: auto; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    h1, h2, h3 { break-after: avoid; page-break-after: avoid; }
+    .print-header, .statement-header, .report-endmatter, .invoice-endmatter, .branded-footer { break-inside: avoid; page-break-inside: avoid; }
+    .print-continuation th {
+      background: #fff !important;
+      color: #374151;
+      border: 0;
+      border-bottom: 1px solid #94a3b8;
+      padding: 3px 5px;
+      font-size: 7.5px;
+      font-weight: 700;
+      letter-spacing: 0;
+      text-align: left;
+      text-transform: none;
+    }
+    .print-section-header {
+      margin-bottom: 6px;
+      padding-bottom: 3px;
+      border-bottom: 1px solid #94a3b8;
+      color: #374151;
+      font-size: 8px;
+      font-weight: 700;
+    }
+  }
+`;
+
 const renderAccountingReportHeader = ({
   documentTitle,
   documentNumber,
@@ -338,12 +377,12 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthl
 
         const returnedBlock = returnedLines.length > 0
           ? `
-            <div style="margin-top:6px;page-break-inside:avoid;break-inside:avoid;">
+            <div style="margin-top:6px;">
               <div style="font-size:9px;font-weight:800;text-transform:uppercase;color:#7a2e2e;margin-bottom:2px;">
                 Returned Equipment — Billed Up To Return Date
               </div>
-              <table style="page-break-inside:avoid;break-inside:avoid;">
-                <thead><tr>
+              <table>
+                <thead>${renderPrintContinuationHeader("Tax Invoice", invoice.invoiceNumber, invoice.client, returnedLineColumnCount)}<tr>
                   <th>Part No</th><th>Description</th><th class="r">Qty Returned</th><th class="r">Return Date</th><th class="r">Period</th>${invoiceRateHeader}<th class="r">Amount (KES)</th>
                 </tr></thead>
                 <tbody>
@@ -369,7 +408,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthl
           : "";
 
         return `
-          <div style="margin-bottom:10px;page-break-inside:avoid;break-inside:avoid;">
+          <div style="margin-bottom:10px;">
             <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:3px;page-break-after:avoid;break-after:avoid;">
               <span style="font-size:10px;font-weight:800;text-transform:uppercase;border-bottom:1px solid #ccc;padding-bottom:2px;flex:1;">
                 Batch ${batch.batchNumber} — ${escapeHtml(batch.deliveryNoteNumber)}
@@ -381,8 +420,8 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthl
             <div style="font-size:9px;font-weight:800;text-transform:uppercase;color:#166534;margin-bottom:2px;">
               Equipment On Hire — Currently Billing
             </div>
-            <table style="page-break-inside:avoid;break-inside:avoid;">
-              <thead><tr>
+            <table>
+              <thead>${renderPrintContinuationHeader("Tax Invoice", invoice.invoiceNumber, invoice.client, hireLineColumnCount)}<tr>
                 <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th>${invoiceRateHeader}<th class="r">Amount (KES)</th>
               </tr></thead>
               <tbody>${batchRows}</tbody>
@@ -406,7 +445,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthl
       </div>`
     : (invoice.hireBreakdown.length > 0
         ? `<table>
-            <thead><tr>
+            <thead>${renderPrintContinuationHeader("Tax Invoice", invoice.invoiceNumber, invoice.client, hireLineColumnCount)}<tr>
               <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th>${invoiceRateHeader}<th class="r">Amount (KES)</th>
             </tr></thead>
             <tbody>
@@ -441,11 +480,6 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthl
   const vatAmount = subtotalBeforeVat * vatRate;
   const totalWithVat = subtotalBeforeVat + vatAmount;
 
-  const hireItemCount = hasBatches
-    ? invoice.dispatchBatches.reduce((n, b) => n + b.lines.length, 0)
-    : invoice.hireBreakdown.length;
-  const isSinglePage = hireItemCount <= 6;
-
   const summaryAndPolicyBlock = `
         <div style="margin-top:12px;page-break-inside:avoid;break-inside:avoid;">
           <div class="sum">
@@ -471,7 +505,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthl
   const returnConditionTable = `
         <h2>B. Return Condition Charges</h2>
         <table>
-          <thead><tr>
+          <thead>${renderPrintContinuationHeader("Tax Invoice", invoice.invoiceNumber, invoice.client, 7)}<tr>
             <th>Part No</th><th>Description</th><th>Condition</th><th class="r">Qty</th>
             <th class="r">Base Price</th><th>Policy</th><th class="r">Amount (KES)</th>
           </tr></thead>
@@ -516,93 +550,34 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthl
       .footer-brand{background:#facc15;color:#1f2937;font-weight:700;display:flex;justify-content:space-between;align-items:center;padding:6px 10px;}
       .footer-legal{text-align:center;font-size:7.5px;color:#4b5563;padding:3px 8px 4px;border:1px solid #e5e7eb;border-top:none;}
       .footer-processed{display:flex;justify-content:space-between;font-size:7px;color:#6b7280;padding:4px 0 0;}
-      /* Page wrappers */
-      .page1-wrap{display:flex;flex-direction:column;min-height:100vh;}
-      .page1-body{flex:1;}
-      .page2-wrap{display:flex;flex-direction:column;min-height:100vh;}
-      .page2-body{flex:1;}
-      @media print{
-        .print-bar{display:none;}
-        body{padding:6px;font-size:8.5px;}
-        .print-header{position:static;background:#fff;padding-top:8px;break-inside:avoid-page;}
-        .print-content{margin-top:0;}
-        .page1-wrap,.page2-wrap{min-height:calc(100vh - 12px);}
-        .page2-wrap{page-break-before:always;break-before:page;}
-        .branded-footer{page-break-inside:avoid;break-inside:avoid;}
-      }
+      .invoice-endmatter{margin-top:12px;}
+      ${accountingPrintPaginationCss}
     </style></head><body>
     <div class="print-bar"><button class="print-btn" onclick="window.print()">Print Invoice</button></div>
 
-    ${isSinglePage ? `
-    <div class="page1-wrap">
-      <div class="page1-body">
-        ${renderTaxInvoiceHeader(invoice, billingDateStr, monthlyPeriod)}
-        <div class="print-content">
-          <h2>A. Weekly Hire Charges</h2>
-          ${hireSection}
-          ${returnConditionTable}
-          ${summaryAndPolicyBlock}
-        </div>
-      </div>
-      <div class="branded-footer">
-        <div class="footer-brand">
-          <span>${COMPANY_NAME} — Your Trusted Scaffolding &amp; Access Partner.</span>
-          <img src="${window.location.origin}/otn-logo-red.png" alt="OTN Logo" style="height:28px;width:auto;" />
-        </div>
-        <div class="footer-legal">
-          All transactions are subject to our standard Terms of Trade which can be found at: otno.ke &nbsp;|&nbsp; Page 1 of 1
-        </div>
-        <div class="footer-processed">
-          <span>Processed By: &nbsp;${escapeHtml(invoice.createdBy || "-")}</span>
-          <span>Print date: ${formatReportDateTime(new Date())}</span>
-        </div>
-      </div>
-    </div>
-    ` : `
-    <div class="page1-wrap">
-      <div class="page1-body">
-        ${renderTaxInvoiceHeader(invoice, billingDateStr, monthlyPeriod)}
-        <div class="print-content">
-          <h2>A. Weekly Hire Charges</h2>
-          ${hireSection}
-        </div>
-      </div>
-      <div class="branded-footer">
-        <div class="footer-brand">
-          <span>${COMPANY_NAME} — Your Trusted Scaffolding &amp; Access Partner.</span>
-          <img src="${window.location.origin}/otn-logo-red.png" alt="OTN Logo" style="height:28px;width:auto;" />
-        </div>
-        <div class="footer-legal">
-          All transactions are subject to our standard Terms of Trade which can be found at: otno.ke &nbsp;|&nbsp; Page 1 of 2
-        </div>
-        <div class="footer-processed">
-          <span>Processed By: &nbsp;${escapeHtml(invoice.createdBy || "-")}</span>
-          <span>Print date: ${formatReportDateTime(new Date())}</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="page2-wrap">
-      <div class="page2-body">
-        ${renderTaxInvoiceHeader(invoice, billingDateStr, monthlyPeriod)}
-        ${returnConditionTable}
+    ${renderTaxInvoiceHeader(invoice, billingDateStr, monthlyPeriod)}
+    <div class="print-content">
+      <h2>A. Weekly Hire Charges</h2>
+      ${hireSection}
+      ${returnConditionTable}
+      <div class="invoice-endmatter">
+        ${renderPrintSectionHeader("Summary", "Tax Invoice", invoice.invoiceNumber, invoice.client)}
         ${summaryAndPolicyBlock}
-      </div>
-      <div class="branded-footer">
-        <div class="footer-brand">
-          <span>${COMPANY_NAME} — Your Trusted Scaffolding &amp; Access Partner.</span>
-          <img src="${window.location.origin}/otn-logo-red.png" alt="OTN Logo" style="height:28px;width:auto;" />
-        </div>
-        <div class="footer-legal">
-          All transactions are subject to our standard Terms of Trade which can be found at: otno.ke &nbsp;|&nbsp; Page 2 of 2
-        </div>
-        <div class="footer-processed">
-          <span>Processed By: &nbsp;${escapeHtml(invoice.createdBy || "-")}</span>
-          <span>Print date: ${formatReportDateTime(new Date())}</span>
+        <div class="branded-footer">
+          <div class="footer-brand">
+            <span>${COMPANY_NAME} | Your Trusted Scaffolding &amp; Access Partner.</span>
+            <img src="${window.location.origin}/otn-logo-red.png" alt="OTN Logo" style="height:28px;width:auto;" />
+          </div>
+          <div class="footer-legal">
+            All transactions are subject to our standard Terms of Trade which can be found at: otno.ke
+          </div>
+          <div class="footer-processed">
+            <span>Processed By: &nbsp;${escapeHtml(invoice.createdBy || "-")}</span>
+            <span>Print date: ${formatReportDateTime(new Date())}</span>
+          </div>
         </div>
       </div>
     </div>
-    `}
   </body></html>`;
 
   win.document.write(html);
@@ -661,12 +636,8 @@ const openScrapReport = (invoice: ClientInvoice) => {
       .ft{margin-top:10px;font-size:11px;color:#555}
       .print-bar{position:sticky;top:0;z-index:999;display:flex;justify-content:flex-end;padding:10px 20px;background:rgba(255,255,255,.96);border-bottom:1px solid #ddd}
       .print-btn{border:1px solid #333;border-radius:6px;background:#111;color:#fff;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer}
-      @media print{
-        .print-bar{display:none}
-        body{margin:0;padding:12px}
-        .print-header{position:fixed;top:0;left:12px;right:12px;background:#fff;padding-top:8px}
-        .print-content{margin-top:350px}
-      }
+      .report-endmatter{margin-top:14px;}
+      ${accountingPrintPaginationCss}
     </style></head><body>
     <div class="print-bar"><button class="print-btn" onclick="window.print()">Print Scrap Report</button></div>
     ${renderAccountingReportHeader({
@@ -685,19 +656,22 @@ const openScrapReport = (invoice: ClientInvoice) => {
     <div class="print-content">
       <h2>Scrap Items</h2>
       <table>
-        <thead><tr>
+        <thead>${renderPrintContinuationHeader("Scrap Items Report", invoice.quotationNumber, invoice.client, 5)}<tr>
           <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Unit Price (KES)</th><th class="r">Amount (KES)</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
 
-      <div class="sum">
-        <div class="sum-row"><span>Scrap Total</span><strong>${currency.format(totalScrap)}</strong></div>
-        <div class="sum-row"><span>VAT (16%)</span><strong>${currency.format(vatAmount)}</strong></div>
-        <div class="sum-row total"><span>TOTAL DUE</span><span>${currency.format(totalWithVat)}</span></div>
-      </div>
+      <div class="report-endmatter">
+        ${renderPrintSectionHeader("Summary", "Scrap Items Report", invoice.quotationNumber, invoice.client)}
+        <div class="sum">
+          <div class="sum-row"><span>Scrap Total</span><strong>${currency.format(totalScrap)}</strong></div>
+          <div class="sum-row"><span>VAT (16%)</span><strong>${currency.format(vatAmount)}</strong></div>
+          <div class="sum-row total"><span>TOTAL DUE</span><span>${currency.format(totalWithVat)}</span></div>
+        </div>
 
-      <p class="ft">Scrap report for ${COMPANY_NAME}. All amounts in Kenya Shillings (KES).</p>
+        <p class="ft">Scrap report for ${COMPANY_NAME}. All amounts in Kenya Shillings (KES).</p>
+      </div>
     </div>
   </body></html>`;
 
@@ -797,11 +771,8 @@ const openWeeklyRateReport = (invoice: ClientInvoice) => {
       .ft{margin-top:10px;font-size:11px;color:#555}
       .print-bar{position:sticky;top:0;z-index:999;display:flex;justify-content:flex-end;padding:10px 20px;background:rgba(255,255,255,.96);border-bottom:1px solid #ddd}
       .print-btn{border:1px solid #333;border-radius:6px;background:#111;color:#fff;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer}
-      @media print{
-        .print-bar{display:none}
-        body{margin:0;padding:12px}
-        @page{size:A4 portrait;margin:10mm}
-      }
+      .report-endmatter{margin-top:14px;}
+      ${accountingPrintPaginationCss}
     </style></head><body>
     <div class="print-bar"><button class="print-btn" onclick="window.print()">Print Weekly Rate</button></div>
     ${renderAccountingReportHeader({
@@ -821,19 +792,22 @@ const openWeeklyRateReport = (invoice: ClientInvoice) => {
     <div class="print-content">
       <h2>Weekly Hire Charges — Items On Hire (1 Week)</h2>
       <table>
-        <thead><tr>
+        <thead>${renderPrintContinuationHeader("Weekly Rate Report", invoice.quotationNumber, invoice.client, 6)}<tr>
           <th>#</th><th>Part No</th><th>Description</th><th class="r">Qty On Hire</th><th class="r">Net Weekly Rate (KES)</th><th class="r">Weekly Amount (KES)</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
 
-      <div class="sum">
-        <div class="sum-row"><span>Weekly Hire Total</span><strong>${currency.format(weeklyTotal)}</strong></div>
-        <div class="sum-row"><span>VAT (16%)</span><strong>${currency.format(vatAmount)}</strong></div>
-        <div class="sum-row total"><span>WEEKLY TOTAL</span><span>${currency.format(totalWithVat)}</span></div>
-      </div>
+      <div class="report-endmatter">
+        ${renderPrintSectionHeader("Summary", "Weekly Rate Report", invoice.quotationNumber, invoice.client)}
+        <div class="sum">
+          <div class="sum-row"><span>Weekly Hire Total</span><strong>${currency.format(weeklyTotal)}</strong></div>
+          <div class="sum-row"><span>VAT (16%)</span><strong>${currency.format(vatAmount)}</strong></div>
+          <div class="sum-row total"><span>WEEKLY TOTAL</span><span>${currency.format(totalWithVat)}</span></div>
+        </div>
 
-      <p class="ft">Weekly rate report for ${COMPANY_NAME}. Covers items currently on hire only, billed for one (1) week. All amounts in Kenya Shillings (KES).</p>
+        <p class="ft">Weekly rate report for ${COMPANY_NAME}. Covers items currently on hire only, billed for one (1) week. All amounts in Kenya Shillings (KES).</p>
+      </div>
     </div>
   </body></html>`;
 
@@ -941,10 +915,11 @@ const openCustomerStatement = (
       .ft{margin-top:10px;font-size:11px;color:#555}
       .print-bar{position:sticky;top:0;z-index:999;display:flex;justify-content:flex-end;padding:10px 20px;background:rgba(255,255,255,.96);border-bottom:1px solid #ddd}
       .print-btn{border:1px solid #333;border-radius:6px;background:#111;color:#fff;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer}
-      @media print{.print-bar{display:none} body{margin:0;padding:12px}}
+      .report-endmatter{margin-top:14px;}
+      ${accountingPrintPaginationCss}
     </style></head><body>
     <div class="print-bar"><button class="print-btn" onclick="window.print()">Print Customer Statement</button></div>
-    <div class="header-grid">
+    <div class="header-grid statement-header">
       <div class="left-block">
         <div class="brand-top">
           <img src="${window.location.origin}/otn-logo.png" alt="Logo" class="logo"/>
@@ -985,6 +960,7 @@ const openCustomerStatement = (
 
     <table>
       <thead>
+        ${renderPrintContinuationHeader("Customer Statement", invoice.invoiceNumber, invoice.client, 8)}
         <tr>
           <th>Date</th><th>Document No</th><th>Site No</th><th>Order No</th><th>Prev Doc No</th>
           <th class="r">Amount (KES)</th><th class="r">Paid (KES)</th><th class="r">Balance (KES)</th>
@@ -993,43 +969,47 @@ const openCustomerStatement = (
       <tbody>${statementRows}</tbody>
     </table>
 
-    <div class="totals">
-      <div>
-        <div><strong>Payment Details:</strong></div>
-        <div>Account Name: OTNO ACCESS SOLUTIONS LIMITED</div>
-        <div>KES Account Number: 02107773676350</div>
-        <div>Bank Name: I&amp;M BANK LIMITED</div>
-        <div>Branch Name: Changamwe</div>
-        <div>Bank Code: 57</div>
-        <div>Branch Code: 021</div>
-        <div>Swift Code: IMBLKENA</div>
-        <div>Mpesa Paybill Code: 542542</div>
+    <div class="report-endmatter">
+      ${renderPrintSectionHeader("Summary", "Customer Statement", invoice.invoiceNumber, invoice.client)}
+      <div class="totals">
+        <div>
+          <div><strong>Payment Details:</strong></div>
+          <div>Account Name: OTNO ACCESS SOLUTIONS LIMITED</div>
+          <div>KES Account Number: 02107773676350</div>
+          <div>Bank Name: I&amp;M BANK LIMITED</div>
+          <div>Branch Name: Changamwe</div>
+          <div>Bank Code: 57</div>
+          <div>Branch Code: 021</div>
+          <div>Swift Code: IMBLKENA</div>
+          <div>Mpesa Paybill Code: 542542</div>
+        </div>
+        <div class="total-due">Total Due: ${currency.format(totalDue)}</div>
       </div>
-      <div class="total-due">Total Due: ${currency.format(totalDue)}</div>
-    </div>
 
-    <div class="aging">
-      <table>
-        <thead>
-          <tr>
-            <th>180+ Days</th><th>150 Days</th><th>120 Days</th><th>90 Days</th><th>60 Days</th><th>30 Days</th><th>Current</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td class="r">${currency.format(ageing.d180)}</td>
-            <td class="r">${currency.format(ageing.d150)}</td>
-            <td class="r">${currency.format(ageing.d120)}</td>
-            <td class="r">${currency.format(ageing.d90)}</td>
-            <td class="r">${currency.format(ageing.d60)}</td>
-            <td class="r">${currency.format(ageing.d30)}</td>
-            <td class="r">${currency.format(ageing.current)}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+      <div class="aging">
+        <table>
+          <thead>
+            ${renderPrintContinuationHeader("Customer Statement", invoice.invoiceNumber, invoice.client, 7)}
+            <tr>
+              <th>180+ Days</th><th>150 Days</th><th>120 Days</th><th>90 Days</th><th>60 Days</th><th>30 Days</th><th>Current</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="r">${currency.format(ageing.d180)}</td>
+              <td class="r">${currency.format(ageing.d150)}</td>
+              <td class="r">${currency.format(ageing.d120)}</td>
+              <td class="r">${currency.format(ageing.d90)}</td>
+              <td class="r">${currency.format(ageing.d60)}</td>
+              <td class="r">${currency.format(ageing.d30)}</td>
+              <td class="r">${currency.format(ageing.current)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-    <p class="ft">Customer statement generated for ${escapeHtml(invoice.client)} by ${escapeHtml(COMPANY_NAME)}. All amounts in Kenya Shillings (KES).</p>
+      <p class="ft">Customer statement generated for ${escapeHtml(invoice.client)} by ${escapeHtml(COMPANY_NAME)}. All amounts in Kenya Shillings (KES).</p>
+    </div>
   </body></html>`;
 
   win.document.write(html);
