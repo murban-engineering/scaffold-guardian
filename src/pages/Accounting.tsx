@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { differenceInCalendarDays, format, addDays, addMonths, isBefore } from "date-fns";
+import { differenceInCalendarDays, format, endOfMonth, addDays, addMonths, startOfMonth, isBefore } from "date-fns";
 import Sidebar from "@/components/layout/Sidebar";
 import Header from "@/components/layout/Header";
 import { useHireQuotations } from "@/hooks/useHireQuotations";
@@ -277,7 +277,9 @@ type ClientInvoice = {
   dispatchBatches: DispatchBatch[];
 };
 
-const renderTaxInvoiceHeader = (invoice: ClientInvoice, billingDateStr: string) => {
+type MonthlyInvoicePeriod = { startDate: Date; endDate: Date };
+
+const renderTaxInvoiceHeader = (invoice: ClientInvoice, billingDateStr: string, monthlyPeriod?: MonthlyInvoicePeriod) => {
   const hasBatches = invoice.dispatchBatches.length > 1;
   const dispatchDateRow = hasBatches
     ? invoice.dispatchBatches.map(b =>
@@ -299,14 +301,25 @@ const renderTaxInvoiceHeader = (invoice: ClientInvoice, billingDateStr: string) 
     showBrandSubtitle: false,
     extraRows: `
       <div class="row"><span class="lbl">Quotation No</span><span class="sep">:</span><span class="val">${escapeHtml(invoice.quotationNumber)}</span></div>
+      ${monthlyPeriod ? `<div class="row"><span class="lbl">Billing Period</span><span class="sep">:</span><span class="val">${escapeHtml(formatReportDate(format(monthlyPeriod.startDate, "yyyy-MM-dd")))} – ${escapeHtml(formatReportDate(format(monthlyPeriod.endDate, "yyyy-MM-dd")))}</span></div>` : ""}
       ${dispatchDateRow}
     `,
   });
 };
 
-const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
+const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthlyPeriod?: MonthlyInvoicePeriod) => {
   const win = window.open("", "_blank");
   if (!win) { alert("Please allow popups to print invoices"); return; }
+  const isMonthlyBilling = Boolean(monthlyPeriod);
+
+  const discountAndNetHeaders = isMonthlyBilling
+    ? ""
+    : '<th class="r">Discount</th><th class="r">Net Rate (KES)</th>';
+  const discountAndNetCells = (line: HireLineBreakdown) => isMonthlyBilling
+    ? ""
+    : `<td class="r">${line.discountRate}%</td><td class="r">${currency.format(line.billingFrequency === "monthly" ? line.effectiveMonthlyRate : line.effectiveWeeklyRate)} / ${line.billingFrequency === "monthly" ? "month" : "week"}</td>`;
+  const hireLineColumnCount = isMonthlyBilling ? 6 : 8;
+  const returnedLineColumnCount = isMonthlyBilling ? 7 : 9;
 
   // ── Build hire section: per-batch if multiple dispatches, flat if single ──
   const hasBatches = invoice.dispatchBatches.length > 0;
@@ -324,11 +337,10 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
               <td class="r">${l.quantity}</td>
               <td class="r">${escapeHtml(l.billingFrequency === "monthly" ? l.monthlyUnitsLabel : l.weeksLabel)}</td>
               <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.monthlyRate : l.weeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
-              <td class="r">${l.discountRate}%</td>
-              <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.effectiveMonthlyRate : l.effectiveWeeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
+              ${discountAndNetCells(l)}
               <td class="r">${currency.format(l.lineTotal)}</td>
             </tr>`).join("")
-          : `<tr><td colspan="8" class="c">No items still on site for this batch.</td></tr>`;
+          : `<tr><td colspan="${hireLineColumnCount}" class="c">No items still on site for this batch.</td></tr>`;
 
         const returnedBlock = returnedLines.length > 0
           ? `
@@ -338,7 +350,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
               </div>
               <table style="page-break-inside:avoid;break-inside:avoid;">
                 <thead><tr>
-                  <th>Part No</th><th>Description</th><th class="r">Qty Returned</th><th class="r">Return Date</th><th class="r">Period</th><th class="r">Selected Rate (KES)</th><th class="r">Discount</th><th class="r">Net Rate (KES)</th><th class="r">Amount (KES)</th>
+                  <th>Part No</th><th>Description</th><th class="r">Qty Returned</th><th class="r">Return Date</th><th class="r">Period</th><th class="r">Selected Rate (KES)</th>${discountAndNetHeaders}<th class="r">Amount (KES)</th>
                 </tr></thead>
                 <tbody>
                   ${returnedLines.map(l => `
@@ -349,14 +361,13 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
                       <td class="r">${escapeHtml(l.returnDate ? formatReportDate(l.returnDate) : "-")}</td>
                       <td class="r">${escapeHtml(l.billingFrequency === "monthly" ? l.monthlyUnitsLabel : l.weeksLabel)}</td>
                       <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.monthlyRate : l.weeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
-                      <td class="r">${l.discountRate}%</td>
-                      <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.effectiveMonthlyRate : l.effectiveWeeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
+                      ${discountAndNetCells(l)}
                       <td class="r">${currency.format(l.lineTotal)}</td>
                     </tr>`).join("")}
                 </tbody>
                 <tfoot>
                   <tr style="background:#fdf5f5;">
-                    <td colspan="8" style="text-align:right;font-weight:700;font-size:8.5px;">Returned items subtotal (billed to return date)</td>
+                    <td colspan="${returnedLineColumnCount - 1}" style="text-align:right;font-weight:700;font-size:8.5px;">Returned items subtotal (billed to return date)</td>
                     <td class="r" style="font-weight:700;">${currency.format(returnedLines.reduce((s, l) => s + l.lineTotal, 0))}</td>
                   </tr>
                 </tfoot>
@@ -379,12 +390,12 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
             </div>
             <table style="page-break-inside:avoid;break-inside:avoid;">
               <thead><tr>
-                <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th><th class="r">Selected Rate (KES)</th><th class="r">Discount</th><th class="r">Net Rate (KES)</th><th class="r">Amount (KES)</th>
+                <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th><th class="r">Selected Rate (KES)</th>${discountAndNetHeaders}<th class="r">Amount (KES)</th>
               </tr></thead>
               <tbody>${batchRows}</tbody>
               <tfoot>
                 <tr style="background:#f9fafb;">
-                  <td colspan="7" style="text-align:right;font-weight:700;font-size:8.5px;">Batch ${batch.batchNumber} Subtotal (on hire)</td>
+                  <td colspan="${hireLineColumnCount - 1}" style="text-align:right;font-weight:700;font-size:8.5px;">Batch ${batch.batchNumber} Subtotal (on hire)</td>
                   <td class="r" style="font-weight:700;">${currency.format(onHireLines.reduce((s, l) => s + l.lineTotal, 0))}</td>
                 </tr>
               </tfoot>
@@ -403,7 +414,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
     : (invoice.hireBreakdown.length > 0
         ? `<table>
             <thead><tr>
-              <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th><th class="r">Selected Rate (KES)</th><th class="r">Discount</th><th class="r">Net Rate (KES)</th><th class="r">Amount (KES)</th>
+              <th>Part No</th><th>Description</th><th class="r">Qty</th><th class="r">Period</th><th class="r">Selected Rate (KES)</th>${discountAndNetHeaders}<th class="r">Amount (KES)</th>
             </tr></thead>
             <tbody>
               ${invoice.hireBreakdown.map(l => `
@@ -413,13 +424,12 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
                   <td class="r">${l.quantity}</td>
                   <td class="r">${escapeHtml(l.billingFrequency === "monthly" ? l.monthlyUnitsLabel : l.weeksLabel)}</td>
                   <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.monthlyRate : l.weeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
-                  <td class="r">${l.discountRate}%</td>
-                  <td class="r">${currency.format(l.billingFrequency === "monthly" ? l.effectiveMonthlyRate : l.effectiveWeeklyRate)} / ${l.billingFrequency === "monthly" ? "month" : "week"}</td>
+                  ${discountAndNetCells(l)}
                   <td class="r">${currency.format(l.lineTotal)}</td>
                 </tr>`).join("")}
             </tbody>
           </table>`
-        : `<table><thead><tr><th colspan="8">No hire items.</th></tr></thead></table>`);
+        : `<table><thead><tr><th colspan="${hireLineColumnCount}">No hire items.</th></tr></thead></table>`);
 
   const policyRows = invoice.policyBreakdown.length > 0
     ? invoice.policyBreakdown.map(l => `
@@ -534,7 +544,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
     ${isSinglePage ? `
     <div class="page1-wrap">
       <div class="page1-body">
-        ${renderTaxInvoiceHeader(invoice, billingDateStr)}
+        ${renderTaxInvoiceHeader(invoice, billingDateStr, monthlyPeriod)}
         <div class="print-content">
           <h2>A. Weekly Hire Charges</h2>
           ${hireSection}
@@ -559,7 +569,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
     ` : `
     <div class="page1-wrap">
       <div class="page1-body">
-        ${renderTaxInvoiceHeader(invoice, billingDateStr)}
+        ${renderTaxInvoiceHeader(invoice, billingDateStr, monthlyPeriod)}
         <div class="print-content">
           <h2>A. Weekly Hire Charges</h2>
           ${hireSection}
@@ -582,7 +592,7 @@ const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string) => {
 
     <div class="page2-wrap">
       <div class="page2-body">
-        ${renderTaxInvoiceHeader(invoice, billingDateStr)}
+        ${renderTaxInvoiceHeader(invoice, billingDateStr, monthlyPeriod)}
         ${returnConditionTable}
         ${summaryAndPolicyBlock}
       </div>
@@ -1498,21 +1508,17 @@ const Accounting = () => {
     [filteredInvoices]
   );
 
-  // Generate one monthly invoice for each started hire month.
+  // Generate one monthly invoice for each calendar month from dispatch through the billing month.
   const generateMonthlyInvoices = (invoice: ClientInvoice) => {
     const dispatchDate = asDateOrToday(invoice.dispatchDate);
     const bd = asDateOrToday(billingDate);
-    const periodCount = calculateFullMonthlyPeriods(dispatchDate, bd);
-
-    return Array.from({ length: periodCount }, (_, index) => {
-      const startDate = addMonths(dispatchDate, index);
-      const endDate = addDays(addMonths(dispatchDate, index + 1), -1);
-      return {
-        label: `${format(startDate, "d MMM yyyy")} – ${format(endDate, "d MMM yyyy")}`,
-        startDate,
-        endDate,
-      };
-    });
+    const months: MonthlyInvoicePeriod[] = [];
+    let current = startOfMonth(dispatchDate);
+    while (isBefore(current, bd) || format(current, "yyyy-MM") === format(bd, "yyyy-MM")) {
+      months.push({ startDate: current, endDate: endOfMonth(current) });
+      current = addMonths(current, 1);
+    }
+    return months.map((month) => ({ ...month, label: format(month.startDate, "MMMM yyyy") }));
   };
 
   const openMonthlyInvoice = (invoice: ClientInvoice, monthStart: Date, monthEnd: Date) => {
@@ -1635,7 +1641,7 @@ const Accounting = () => {
       hireTotal: monthlyHireTotal,
       grandTotal: monthlyHireTotal + invoice.policyTotal,
     };
-    openInvoicePrint(monthInvoice, monthBillingDate);
+    openInvoicePrint(monthInvoice, monthBillingDate, { startDate: monthStart, endDate: monthEnd });
   };
 
   // Defer opening the report window until the Select dropdown has fully closed.
