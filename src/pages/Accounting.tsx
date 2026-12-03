@@ -310,14 +310,9 @@ const renderTaxInvoiceHeader = (invoice: ClientInvoice, billingDateStr: string, 
 const openInvoicePrint = (invoice: ClientInvoice, billingDateStr: string, monthlyPeriod?: MonthlyInvoicePeriod) => {
   const win = window.open("", "_blank");
   if (!win) { alert("Please allow popups to print invoices"); return; }
-  const isMonthlyBilling = Boolean(monthlyPeriod);
-
-  const invoiceRateHeader = isMonthlyBilling
-    ? '<th class="r">Selected Rate (KES)</th>'
-    : '<th class="r">Net Rate (KES)</th>';
-  const invoiceRateCell = (line: HireLineBreakdown) => isMonthlyBilling
-    ? `<td class="r">${currency.format(line.billingFrequency === "monthly" ? line.monthlyRate : line.weeklyRate)} / ${line.billingFrequency === "monthly" ? "month" : "week"}</td>`
-    : `<td class="r">${currency.format(line.billingFrequency === "monthly" ? line.effectiveMonthlyRate : line.effectiveWeeklyRate)} / ${line.billingFrequency === "monthly" ? "month" : "week"}</td>`;
+  const invoiceRateHeader = '<th class="r">Net Rate (KES)</th>';
+  const invoiceRateCell = (line: HireLineBreakdown) =>
+    `<td class="r">${currency.format(line.billingFrequency === "monthly" ? line.effectiveMonthlyRate : line.effectiveWeeklyRate)} / ${line.billingFrequency === "monthly" ? "month" : "week"}</td>`;
   const hireLineColumnCount = 6;
   const returnedLineColumnCount = 7;
 
