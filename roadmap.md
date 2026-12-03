@@ -15,5 +15,6 @@
 - [x] Run the quantity tests and typecheck; verify stock checks remain on dispatch.
 
 # New quotation equipment rates
-- [ ] Add rate-sheet minimum, target, and premium choices with weekly/monthly billing to new quotation equipment; persist selected rates so Accounting uses them.
+- [ ] Add rate-sheet minimum, target, and premium choices with weekly/monthly billing to new quotation equipment; weekly rate selection must range from minimum through premium, and selected rates must persist to Accounting.
+- [ ] Remove discount figures from Hire Quotation reports and Accounting displays/reports without changing unrelated billing behavior.
 - [ ] Prorate monthly rates by billable calendar days; preserve existing quotation billing behavior and test rate limits and proration.
