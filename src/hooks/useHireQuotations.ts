@@ -22,6 +22,7 @@ export interface QuotationLineItem {
   monthly_rate: number | null;
   billing_frequency: string | null;
   rate_tier: string | null;
+  sort_order?: number | null;
   total_mass: number | null;
   weekly_total: number | null;
   created_at: string;
@@ -120,6 +121,8 @@ export interface CreateLineItemInput {
   monthly_rate?: number | null;
   billing_frequency?: string | null;
   rate_tier?: string | null;
+  sort_order?: number | null;
+  created_at?: string;
 }
 
 export const useHireQuotations = () => {
@@ -304,13 +307,27 @@ export const useAddLineItems = () => {
 
   return useMutation({
     mutationFn: async (items: CreateLineItemInput[]): Promise<QuotationLineItem[]> => {
-      const { data, error } = await supabase
+      let result = await supabase
         .from("quotation_line_items")
         .insert(items)
         .select();
 
-      if (error) throw error;
-      return data as QuotationLineItem[];
+      // Keep saving quotations if the optional ordering migration has not yet
+      // been applied in the connected Supabase project. created_at still carries
+      // the item sequence supplied by the Equipment workflow.
+      if (
+        (result.error?.code === "PGRST204" || result.error?.code === "42703") &&
+        result.error.message.toLowerCase().includes("sort_order")
+      ) {
+        const legacyItems = items.map(({ sort_order: _sortOrder, ...item }) => item);
+        result = await supabase
+          .from("quotation_line_items")
+          .insert(legacyItems)
+          .select();
+      }
+
+      if (result.error) throw result.error;
+      return result.data as QuotationLineItem[];
     },
     onSuccess: (data) => {
       if (data.length > 0) {

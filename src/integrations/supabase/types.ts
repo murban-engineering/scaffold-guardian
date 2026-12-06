@@ -409,6 +409,7 @@ export type Database = {
           quantity: number
           quotation_id: string
           rate_tier: string | null
+          sort_order: number | null
           return_balance_quantity: number | null
           returned_quantity: number | null
           scaffold_id: string | null
@@ -432,6 +433,7 @@ export type Database = {
           quantity?: number
           quotation_id: string
           rate_tier?: string | null
+          sort_order?: number | null
           return_balance_quantity?: number | null
           returned_quantity?: number | null
           scaffold_id?: string | null
@@ -454,6 +456,7 @@ export type Database = {
           quantity?: number
           quotation_id?: string
           rate_tier?: string | null
+          sort_order?: number | null
           return_balance_quantity?: number | null
           returned_quantity?: number | null
           scaffold_id?: string | null

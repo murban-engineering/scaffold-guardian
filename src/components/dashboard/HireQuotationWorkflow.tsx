@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { FileText, Truck, UserRoundPen, Plus, Trash2, Printer, PackageSearch, RotateCcw, CheckCircle2, Clock, History, ClipboardSignature, ScanBarcode, FileCheck2, ClipboardList, MapPin, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useScaffolds, useDeductScaffoldInventory, useReturnScaffoldInventory, Scaffold } from "@/hooks/useScaffolds";
-import { useCreateQuotation, useUpdateQuotation, useAddLineItems, useClearLineItems, useUpdateLineItemQuantities, useUpdateLineItemReturnQuantities, useHireQuotations, HireQuotation } from "@/hooks/useHireQuotations";
+import { useCreateQuotation, useUpdateQuotation, useAddLineItems, useClearLineItems, useUpdateLineItemQuantities, useUpdateLineItemReturnQuantities, useHireQuotations, HireQuotation, type CreateLineItemInput } from "@/hooks/useHireQuotations";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCreateMaintenanceLogs } from "@/hooks/useMaintenanceLogs";
 import {
@@ -375,6 +375,26 @@ const clampEquipmentWeeklyHirePrice = (
   return Math.min(Math.max(candidate, bounds.minimum), bounds.maximum);
 };
 
+const toQuotationLineItems = (items: EquipmentItem[], quotationId: string): CreateLineItemInput[] => {
+  const createdAt = Date.now();
+  return items.map((item, sortOrder) => ({
+    quotation_id: quotationId,
+    scaffold_id: item.scaffoldId || undefined,
+    part_number: item.itemCode,
+    description: item.description,
+    quantity: parseNumber(item.qtyDelivered),
+    hire_discount: clampEquipmentHireDiscount(item, item.hireDiscount),
+    mass_per_item: parseNumber(item.massPerItem),
+    weekly_rate: parseNumber(item.weeklyRate),
+    monthly_rate: item.billingFrequency === "monthly" ? parseNumber(item.monthlyRate) : null,
+    billing_frequency: item.billingFrequency,
+    rate_tier: item.rateTier === "custom" ? null : item.rateTier.split("_")[0],
+    sort_order: sortOrder,
+    // Retains order on older deployments until the sort_order migration is applied.
+    created_at: new Date(createdAt + sortOrder).toISOString(),
+  }));
+};
+
 const deriveDraftIdFromClient = (quotation?: HireQuotation | null) => {
   const clientId = (quotation?.client_id || "").trim().toLowerCase();
   return clientId ? `client:${clientId}` : null;
@@ -734,7 +754,14 @@ const HireQuotationWorkflow = ({
   }));
 
   const mapDatabaseLineItemsToEquipment = useCallback((lineItems: HireQuotation["line_items"] = []) => {
-    return lineItems.map((lineItem) => ({
+    const orderedLineItems = [...lineItems].sort((left, right) => {
+      if (left.sort_order != null && right.sort_order != null && left.sort_order !== right.sort_order) {
+        return left.sort_order - right.sort_order;
+      }
+      return (left.created_at ?? "").localeCompare(right.created_at ?? "");
+    });
+
+    return orderedLineItems.map((lineItem) => ({
       id: lineItem.id,
       scaffoldId: lineItem.scaffold_id ?? "",
       itemCode: lineItem.part_number ?? "",
@@ -1294,21 +1321,7 @@ const HireQuotationWorkflow = ({
       try {
         await clearLineItemsForSync.mutateAsync(savedQuotationId);
         if (equipmentItems.length > 0) {
-          await addLineItemsForSync.mutateAsync(
-            equipmentItems.map(item => ({
-              quotation_id: savedQuotationId,
-              scaffold_id: item.scaffoldId || undefined,
-              part_number: item.itemCode,
-              description: item.description,
-              quantity: parseNumber(item.qtyDelivered),
-              hire_discount: clampEquipmentHireDiscount(item, item.hireDiscount),
-              mass_per_item: parseNumber(item.massPerItem),
-              weekly_rate: parseNumber(item.weeklyRate),
-              monthly_rate: item.billingFrequency === "monthly" ? parseNumber(item.monthlyRate) : null,
-              billing_frequency: item.billingFrequency,
-              rate_tier: item.rateTier === "custom" ? null : item.rateTier.split("_")[0],
-            }))
-          );
+          await addLineItemsForSync.mutateAsync(toQuotationLineItems(equipmentItems, savedQuotationId));
         }
       } catch (err) {
         console.error("Auto-sync equipment failed:", err);
@@ -2193,21 +2206,7 @@ const HireQuotationWorkflow = ({
 
     try {
       await clearLineItems.mutateAsync(savedQuotationId);
-      await addLineItems.mutateAsync(
-        equipmentItems.map(item => ({
-          quotation_id: savedQuotationId,
-          scaffold_id: item.scaffoldId || undefined,
-          part_number: item.itemCode,
-          description: item.description,
-          quantity: parseNumber(item.qtyDelivered),
-          hire_discount: clampEquipmentHireDiscount(item, item.hireDiscount),
-          mass_per_item: parseNumber(item.massPerItem),
-          weekly_rate: parseNumber(item.weeklyRate),
-          monthly_rate: item.billingFrequency === "monthly" ? parseNumber(item.monthlyRate) : null,
-          billing_frequency: item.billingFrequency,
-          rate_tier: item.rateTier === "custom" ? null : item.rateTier.split("_")[0],
-        }))
-      );
+      await addLineItems.mutateAsync(toQuotationLineItems(equipmentItems, savedQuotationId));
       toast.success("Equipment details saved to database");
       handleNext();
     } catch (error) {
@@ -2880,21 +2879,7 @@ const HireQuotationWorkflow = ({
     if (savedQuotationId) {
       try {
         await clearLineItems.mutateAsync(savedQuotationId);
-        await addLineItems.mutateAsync(
-          equipmentItems.map(item => ({
-            quotation_id: savedQuotationId,
-            scaffold_id: item.scaffoldId || undefined,
-            part_number: item.itemCode,
-            description: item.description,
-            quantity: parseNumber(item.qtyDelivered),
-            hire_discount: clampEquipmentHireDiscount(item, item.hireDiscount),
-            mass_per_item: parseNumber(item.massPerItem),
-            weekly_rate: parseNumber(item.weeklyRate),
-            monthly_rate: item.billingFrequency === "monthly" ? parseNumber(item.monthlyRate) : null,
-            billing_frequency: item.billingFrequency,
-            rate_tier: item.rateTier === "custom" ? null : item.rateTier.split("_")[0],
-          }))
-        );
+        await addLineItems.mutateAsync(toQuotationLineItems(equipmentItems, savedQuotationId));
         toast.success("Delivery items saved to database");
       } catch (error) {
         console.error("Failed to save delivery items:", error);
@@ -4122,7 +4107,7 @@ const HireQuotationWorkflow = ({
               <table className="w-full text-sm">
                 <thead className="bg-muted/40">
                   <tr>
-                    <th className="px-3 py-2 text-left font-medium">BOMI Part No</th>
+                    <th className="px-3 py-2 text-left font-medium">Part No</th>
                     <th className="px-3 py-2 text-left font-medium">Description</th>
                     <th className="px-3 py-2 text-right font-medium">Qty</th>
                     <th className="px-3 py-2 text-right font-medium">Mass/Item</th>
