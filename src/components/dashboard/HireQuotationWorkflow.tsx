@@ -34,6 +34,7 @@ import { useClientSites, useAllClientSites, useCreateClientSite, useUpdateClient
 import { Switch } from "@/components/ui/switch";
 import { getEquipmentRateOptions, getEquipmentRateTierForWeeklyRate, getEquipmentTargetWeeklyRate, type EquipmentRateSelection, type EquipmentRateTier } from "@/lib/equipmentTargetWeeklyRates";
 import { getQuotationQuantity } from "@/lib/quotationQuantity";
+import { sortQuotationEquipmentItems } from "@/lib/quotationEquipmentOrder";
 
 export type StepKey = "client" | "equipment" | "quotation" | "site-master" | "hire-delivery" | "delivery" | "return";
 
@@ -733,8 +734,10 @@ const HireQuotationWorkflow = ({
     otherInformation: createDefaultOtherInformation(),
   }));
 
-  const mapDatabaseLineItemsToEquipment = useCallback((lineItems: HireQuotation["line_items"] = []) => {
-    return lineItems.map((lineItem) => ({
+  const mapDatabaseLineItemsToEquipment = useCallback((lineItems: HireQuotation["line_items"] = []): EquipmentItem[] => {
+    return sortQuotationEquipmentItems(lineItems).map((lineItem): EquipmentItem => {
+      const billingFrequency: EquipmentItem["billingFrequency"] = lineItem.billing_frequency === "monthly" ? "monthly" : "weekly";
+      return {
       id: lineItem.id,
       scaffoldId: lineItem.scaffold_id ?? "",
       itemCode: lineItem.part_number ?? "",
@@ -747,8 +750,8 @@ const HireQuotationWorkflow = ({
           : getEquipmentTargetWeeklyRate(lineItem.part_number, lineItem.description) ?? 0
       ),
       monthlyRate: lineItem.monthly_rate == null ? "" : String(lineItem.monthly_rate),
-      billingFrequency: lineItem.billing_frequency === "monthly" ? "monthly" : "weekly",
-      rateTier: resolveEquipmentRateSelection(lineItem.part_number ?? "", lineItem.billing_frequency, lineItem.rate_tier, lineItem.weekly_rate ?? 0, lineItem.monthly_rate ?? 0, lineItem.description),
+      billingFrequency,
+      rateTier: resolveEquipmentRateSelection(lineItem.part_number ?? "", billingFrequency, lineItem.rate_tier, lineItem.weekly_rate ?? 0, lineItem.monthly_rate ?? 0, lineItem.description),
       hireDiscount: String(lineItem.hire_discount ?? 0),
       massPerItem: String(lineItem.mass_per_item ?? 0),
       notes: "",
@@ -756,7 +759,8 @@ const HireQuotationWorkflow = ({
       originalQuantity: lineItem.quantity ?? 0,
       previouslyDelivered: lineItem.delivered_quantity ?? 0,
       dbBalanceQuantity: lineItem.balance_quantity ?? 0,
-    }));
+      };
+    });
   }, [scaffolds]);
 
   useEffect(() => {
@@ -904,10 +908,11 @@ const HireQuotationWorkflow = ({
     // skips one cycle and avoids the clear → re-insert → realtime → reload loop.
     justLoadedFromDBRef.current = true;
     setEquipmentItems(
-      lineItems.map(item => {
+      sortQuotationEquipmentItems(lineItems).map((item): EquipmentItem => {
         const dbQty = item.quantity ?? 0;
         const deliveredQty = item.delivered_quantity ?? 0;
         const balanceQty = item.balance_quantity ?? 0;
+        const billingFrequency: EquipmentItem["billingFrequency"] = item.billing_frequency === "monthly" ? "monthly" : "weekly";
 
         // If DB quantity is 0 but we have delivery history for this item, use that as the original qty
         const historyQty = item.part_number ? (deliveryHistoryQtyMap.get(item.part_number) ?? 0) : 0;
@@ -929,8 +934,8 @@ const HireQuotationWorkflow = ({
               : getEquipmentTargetWeeklyRate(item.part_number, item.description) ?? 0
           ),
           monthlyRate: item.monthly_rate == null ? "" : String(item.monthly_rate),
-          billingFrequency: item.billing_frequency === "monthly" ? "monthly" : "weekly",
-          rateTier: resolveEquipmentRateSelection(item.part_number ?? "", item.billing_frequency, item.rate_tier, item.weekly_rate ?? 0, item.monthly_rate ?? 0, item.description),
+          billingFrequency,
+          rateTier: resolveEquipmentRateSelection(item.part_number ?? "", billingFrequency, item.rate_tier, item.weekly_rate ?? 0, item.monthly_rate ?? 0, item.description),
           hireDiscount: String(item.hire_discount ?? 0),
           massPerItem: String(item.mass_per_item ?? 0),
           notes: "",
@@ -1295,8 +1300,9 @@ const HireQuotationWorkflow = ({
         await clearLineItemsForSync.mutateAsync(savedQuotationId);
         if (equipmentItems.length > 0) {
           await addLineItemsForSync.mutateAsync(
-            equipmentItems.map(item => ({
+            equipmentItems.map((item, index) => ({
               quotation_id: savedQuotationId,
+              display_order: index,
               scaffold_id: item.scaffoldId || undefined,
               part_number: item.itemCode,
               description: item.description,
@@ -2194,8 +2200,9 @@ const HireQuotationWorkflow = ({
     try {
       await clearLineItems.mutateAsync(savedQuotationId);
       await addLineItems.mutateAsync(
-        equipmentItems.map(item => ({
+        equipmentItems.map((item, index) => ({
           quotation_id: savedQuotationId,
+          display_order: index,
           scaffold_id: item.scaffoldId || undefined,
           part_number: item.itemCode,
           description: item.description,
@@ -2881,8 +2888,9 @@ const HireQuotationWorkflow = ({
       try {
         await clearLineItems.mutateAsync(savedQuotationId);
         await addLineItems.mutateAsync(
-          equipmentItems.map(item => ({
+          equipmentItems.map((item, index) => ({
             quotation_id: savedQuotationId,
+            display_order: index,
             scaffold_id: item.scaffoldId || undefined,
             part_number: item.itemCode,
             description: item.description,
@@ -4122,7 +4130,7 @@ const HireQuotationWorkflow = ({
               <table className="w-full text-sm">
                 <thead className="bg-muted/40">
                   <tr>
-                    <th className="px-3 py-2 text-left font-medium">BOMI Part No</th>
+                    <th className="px-3 py-2 text-left font-medium">Part Number</th>
                     <th className="px-3 py-2 text-left font-medium">Description</th>
                     <th className="px-3 py-2 text-right font-medium">Qty</th>
                     <th className="px-3 py-2 text-right font-medium">Mass/Item</th>

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import type { DeliveryRecord } from "@/components/dashboard/DeliveryHistorySection";
 import type { ReturnRecord } from "@/components/dashboard/ReturnHistorySection";
+import { sortQuotationEquipmentItems } from "@/lib/quotationEquipmentOrder";
 
 export interface QuotationLineItem {
   id: string;
@@ -22,6 +23,7 @@ export interface QuotationLineItem {
   monthly_rate: number | null;
   billing_frequency: string | null;
   rate_tier: string | null;
+  display_order: number | null;
   total_mass: number | null;
   weekly_total: number | null;
   created_at: string;
@@ -112,6 +114,7 @@ export interface CreateLineItemInput {
   part_number?: string;
   description?: string;
   quantity: number;
+  display_order?: number | null;
   delivered_quantity?: number;
   balance_quantity?: number;
   hire_discount?: number;
@@ -135,7 +138,10 @@ export const useHireQuotations = () => {
         .order("created_at", { ascending: false });
 
       if (error) throw error;
-      return data as HireQuotation[];
+      return (data as HireQuotation[]).map((quotation) => ({
+        ...quotation,
+        line_items: sortQuotationEquipmentItems(quotation.line_items ?? []),
+      }));
     },
   });
 };
@@ -156,7 +162,12 @@ export const useHireQuotation = (id: string | null) => {
         .maybeSingle();
 
       if (error) throw error;
-      return data as HireQuotation | null;
+      const quotation = data as HireQuotation | null;
+      if (!quotation) return null;
+      return {
+        ...quotation,
+        line_items: sortQuotationEquipmentItems(quotation.line_items ?? []),
+      };
     },
     enabled: !!id,
   });

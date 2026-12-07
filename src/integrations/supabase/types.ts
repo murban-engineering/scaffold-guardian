@@ -401,6 +401,7 @@ export type Database = {
           created_at: string
           delivered_quantity: number | null
           description: string | null
+          display_order: number | null
           hire_discount: number | null
           id: string
           mass_per_item: number | null
@@ -424,6 +425,7 @@ export type Database = {
           created_at?: string
           delivered_quantity?: number | null
           description?: string | null
+          display_order?: number | null
           hire_discount?: number | null
           id?: string
           mass_per_item?: number | null
@@ -446,6 +448,7 @@ export type Database = {
           created_at?: string
           delivered_quantity?: number | null
           description?: string | null
+          display_order?: number | null
           hire_discount?: number | null
           id?: string
           mass_per_item?: number | null
